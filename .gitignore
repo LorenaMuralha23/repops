@@ -1,0 +1,43 @@
+# --- Secrets and local credentials (never commit) ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+credentials.json
+secrets.*
+*.token
+
+# --- Claude Code local/personal files ---
+.claude/settings.local.json
+CLAUDE.local.md
+
+# --- Java / Maven (prepared for the candidate stack) ---
+target/
+*.class
+*.log
+hs_err_pid*
+replay_pid*
+
+# --- IDEs ---
+.idea/
+*.iml
+.vscode/
+.settings/
+.project
+.classpath
+*.swp
+
+# --- OS ---
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# --- Local data ---
+*.db
+*.sqlite
+tmp/
