@@ -1,0 +1,52 @@
+# ADR-0002: Architecture Style: Lightweight Ports-and-Adapters, Single Module
+
+- **Status:** Accepted (D-022), 2026-12-05
+- **Issue:** [#8](https://github.com/LorenaMuralha23/repops/issues/8)
+
+## Context
+
+Business rules must not depend on the CLI, and abstractions for features that do not exist yet are not allowed (D-010). BR-17..BR-21, the outcomes (BR-14) and the exit classes (NFR-05) need fast, exhaustive tests.
+
+## Decision
+
+1. **One Go module, one binary.** Package boundaries only:
+
+   ```
+   cmd/repops/            main: wiring, signal handling, crash handler (ADR-0008)
+   internal/cli/          subcommands, selection TUI, prompts, report rendering, exit-code mapping
+   internal/core/model/   RepoSnapshot (id, fullName, owner, visibility, isFork, isArchived, pushedAt, hasReadme)
+   internal/core/selection/  selection + filter view (the filter never mutates the selection)
+   internal/core/plan/    operation, eligibility (BR-13 incl. forks), preview, confirmation parsing (BR-04)
+   internal/core/exec/    ConfirmedSet, BatchExecutor, Revalidator, Outcome, StopReason, report
+   internal/core/status/  exit-status classifier (NFR-05)
+   internal/core/text/    SafeText + sanitizer (NFR-08), reserved file names (FR-26)
+   internal/core/ports/   GitHubGateway, LocalCopier, CredentialStore + typed errors
+   internal/adapters/github/   HTTP adapter (ADR-0005)
+   internal/adapters/gitcopy/  system git adapter (ADR-0006)
+   internal/adapters/keychain/ OS keychain adapter (ADR-0004)
+   ```
+
+2. **Exactly three ports.** Each has a production adapter and a test fake that are both used today. `core` imports no adapter, no `cli` and no terminal library.
+3. **`ConfirmedSet`** is immutable. It can only be built from a `Preview` plus a successful `Confirmation`, and it holds snapshots keyed by stable ID. The executor never re-resolves names (BR-17).
+4. **Revalidation is tri-state** (`match` / `mismatch` / `error`); only `match` proceeds (QA-A03; details in ADR-0005 and ADR-0006).
+5. **Serial execution.** No goroutines in the batch executor. Concurrency is not needed (GitHub asks for serial requests), and serial execution keeps the crash handler effective (ADR-0008).
+6. **Cancellation** (QA-A06). Signals set a cancellation flag that the executor checks before each step. A change request already sent is **not** cancelled: it runs on a context detached from the signal (`context.WithoutCancel` plus its own timeout), so it finishes or times out, and then the batch stops. A running `git` copy *is* terminated, because no remote state changes during a copy.
+7. **`SafeText`** (QA-A08). Renderers in `cli` take `text.SafeText`, never `string`, for any value that comes from GitHub, `git` or the file system. `SafeText` can only be built through the sanitizer.
+
+## Alternatives Considered
+
+| Option | Why not chosen |
+|---|---|
+| Simple layered (`cli → service → concrete clients`) | Rules would be tested only through HTTP stubs, and concrete clients would leak into the rules |
+| Full hexagonal/clean (use-case classes, DTO layers, several modules) | Speculative layers with no current need (D-010) |
+
+## Consequences
+
+- Core rules are unit-tested with in-memory fakes. A shared contract suite keeps the fakes honest (QA-A09, [test strategy](../test-strategy.md)).
+- New interfaces need a concrete second implementation to be justified.
+- The TUI is not a port. Replacing it later means changing `cli` only.
+
+## References
+
+- [Proposal §3](../mvp-architecture-proposal.md#3-architecture), [QA review](../../qa/architecture-review-mvp.md) (QA-A03, QA-A06, QA-A08, QA-A09)
+- [GitHub REST best practices (serial requests)](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api)
