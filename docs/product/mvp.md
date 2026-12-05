@@ -1,6 +1,6 @@
 # MVP Scope
 
-> **Status: Approved decision** for scope ([D-017](../decisions.md), [D-018](../decisions.md)), 2026-12-05. MVP rules refined in [D-019](../decisions.md) and [D-020](../decisions.md) after QA review. Detailed behavior lives in [requirements.md](requirements.md) and [business-rules.md](business-rules.md) (Draft, QA approved, pending owner approval). No stack or architecture here (DEV, Architecture phase). Sources: [discovery.md](discovery.md), [reference-analysis.md](reference-analysis.md).
+> **Status: Approved decision** for scope ([D-017](../decisions.md), [D-018](../decisions.md)), 2026-12-05. MVP rules refined in [D-019](../decisions.md) and [D-020](../decisions.md) after QA review, and adjusted by [D-022/D-023](../decisions.md) after Architecture. Detailed behavior lives in [requirements.md](requirements.md) and [business-rules.md](business-rules.md) (Approved requirement, D-021, amended by D-022/D-023). No stack or architecture here (DEV, Architecture phase). Sources: [discovery.md](discovery.md), [reference-analysis.md](reference-analysis.md).
 
 ## Rationale
 
@@ -47,7 +47,7 @@ One repository per run, English output, proportional structure, strict no-invent
 | Risk | Note |
 |---|---|
 | Deleting the wrong repository | Irreversible. Mitigated by selection, preview and confirmation rules. Main QA focus |
-| Exposure when making repositories public | Old commits may contain secrets or personal data. Warning required (BR-07). Secret scanning is an open question for DEV/QA |
-| High-privilege credential | Deletion needs elevated GitHub permissions (H-11). Least-privilege approach for DEV |
-| GitHub constraints | Forks, archived repositories, rate limits, pagination. To be verified by DEV |
+| Exposure when making repositories public | Old commits may contain secrets or personal data. Warning required (BR-07). No secret scan in the MVP (D-023) |
+| High-privilege credential | Deletion needs elevated GitHub permissions (H-11). `delete_repo` is requested only on first delete (FR-33, D-022) |
+| GitHub constraints | Forks are skipped on visibility change (D-023). Archived repositories still need verification (BR-Q2, PoC-4). Rate limits stop the batch (D-020) |
 | README scope creep | The B3-6 expectations are large. Increment 2 keeps a reduced first cut (H-9) |
