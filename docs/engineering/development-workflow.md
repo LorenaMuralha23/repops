@@ -132,4 +132,15 @@ If a GitHub update fails: report it (never report success), keep the needed data
 
 ## Versioning
 
-Bootstrap uses a single approved initial commit on `main`. The ongoing branching/commit/release strategy will be proposed after bootstrap and recorded in [docs/decisions.md](../decisions.md).
+Approved decision D-016. Bootstrap used a single approved initial commit on `main`; from then on:
+
+| Topic | Rule |
+|---|---|
+| Branches | `main` is always stable. One short-lived branch per Issue: `<type>/<issue>-<slug>` (e.g. `docs/6-product-discovery`). No GitFlow |
+| Commits | [Conventional Commits](https://www.conventionalcommits.org/) (`feat`, `fix`, `docs`, `chore`, `test`, `refactor`, ...), Issue referenced in the footer |
+| Integration | PR to `main` with `Closes #N`; owner reviews and approves; squash merge |
+| Protection | Branch protection on `main` (no direct or force push) to be enabled with the first PR, with owner approval |
+| CI | Only once there is code to build and test |
+| Releases | SemVer starting at `0.x`; manual tags and GitHub Releases once a usable MVP exists |
+
+Every commit, push, PR, merge and release still requires explicit owner authorization.
