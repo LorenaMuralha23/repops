@@ -7,7 +7,7 @@ import (
 )
 
 // defaultCommands is the command table of the RepOps binary (D-041).
-func defaultCommands() []command {
+func defaultCommands(deps Deps) []command {
 	return []command{
 		{
 			name:    "login",
@@ -37,7 +37,9 @@ RepOps cannot revoke tokens on GitHub. Tokens already issued stay valid until
 they expire or until you revoke the "RepOps" app at
 https://github.com/settings/applications.
 `,
-			run: notImplemented("logout"),
+			run: func(_ context.Context, stdout, stderr io.Writer) int {
+				return runLogout(deps, stdout, stderr)
+			},
 		},
 	}
 }
