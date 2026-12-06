@@ -1,6 +1,6 @@
 # ADR-0004: Credential Storage in the OS Keychain, No Plaintext Fallback
 
-- **Status:** Accepted (D-022), 2026-12-05. **Library choice (Decision item 2): Proposed**, pending dependency approval and PoC-2.
+- **Status:** Accepted (D-022), 2026-12-05. Library choice (Decision item 2): **Accepted (D-028)** — `zalando/go-keyring`, validated on Windows in PoC-2. See "PoC-2 Outcome" below.
 - **Issue:** [#8](https://github.com/LorenaMuralha23/repops/issues/8)
 
 ## Context
@@ -21,6 +21,20 @@ NFR-01 and BR-15 forbid writing credentials in plaintext to any file RepOps crea
 | Plaintext config file (what `gh` falls back to) | Violates NFR-01 |
 | Encrypted file | The encryption key needs secure storage too; it only moves the problem |
 | `99designs/keyring` | More backends (including an encrypted file), but heavier, and its file backend conflicts with fail-closed |
+
+## PoC-2 Outcome (2026-12-05)
+
+Evidence: [PoC-2 results](../poc-plan.md#poc-2-results-phase-b). Spike version: `zalando/go-keyring` v0.2.8 (indirect: `danieljoos/wincred` v1.2.3, `godbus/dbus/v5` v5.2.2, `golang.org/x/sys` v0.27.0).
+
+| Finding | Status |
+|---|---|
+| Windows Credential Manager store, read, replace and delete. Live entry `LegacyGeneric:target=repops-poc2:yeahOkLu23`, absent after logout | Validated (live and automated test) |
+| One JSON entry with both tokens plus metadata is 330 bytes, below the 2,560-byte WinCred limit | Validated (test entry with fake values; real token lengths may differ slightly) |
+| No child process on Windows, so the secret is never in argv (QA-A12a) | Source-verified; not observed at runtime |
+| Fail closed when the keychain is missing | Validated offline (simulated store failure) |
+| macOS (`security -i`) and Linux (Secret Service) | Not tested (D-025: Windows only; later via CI) |
+
+**Recommendation (Recommended, pending owner approval):** accept item 2, with `go-keyring` as the keychain library. On Windows the target name is `<service>:<account>`, so the product entry will appear as `repops:<login>`. macOS/Linux behavior stays an open check for CI.
 
 ## Consequences
 
