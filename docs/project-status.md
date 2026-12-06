@@ -2,25 +2,25 @@
 
 > Session recovery snapshot. Not a task tracker — task status lives on the [board](https://github.com/users/LorenaMuralha23/projects/14). Updated by the orchestrator at relevant transitions.
 
-**Last updated:** 2026-12-05
+**Last updated:** 2026-12-06
 
 | | |
 |---|---|
-| Phase | **Architecture** — direction approved (D-022..D-024), ADRs written, PoCs pending |
-| Current objective | Owner approval of PoC prerequisites (P-1..P-7); then PoCs; then per-feature specs |
+| Phase | **Architecture** — closing: PoCs done, decisions D-022..D-038 recorded, amendments PR open |
+| Current objective | Merge the post-PoC amendments PR, close #8, then write per-feature specs starting with #9 |
 | Active Issue | #8 Define MVP architecture and answer open technical questions |
 | Repository | https://github.com/LorenaMuralha23/repops |
 | Board | https://github.com/users/LorenaMuralha23/projects/14 |
 
 ## Pending decisions
 
-- PoC prerequisites P-1..P-7 ([poc-plan.md](architecture/poc-plan.md)).
-- Owner actions: create the machine account; register the OAuth App **before 2027-01-05** (token-expiry policy change, see ADR-0003).
+- Review and merge of the post-PoC amendments PR (`docs/8-post-poc-amendments`).
 
-## Open follow-ups (not blocking the PR)
+## Open follow-ups
 
-- QA minor findings QA-A15..QA-A22 and D-024: DEV folds them into PoCs/ADRs; PO updates FR-04 (QA-A10), BR-17/FR-34, NFR-05, FR-06 and restore text before per-feature specs ([architecture review](qa/architecture-review-mvp.md)).
-- BR-Q2 for archived repositories pending PoC-4.
+- Execution spec (#12) must close QA-A29 and QA-A30 (D-038).
+- Implementation phase: QA safeguard 2 — live read-only invalid-token `ls-remote` on the machine account, command shown to the owner first (D-037); translated-locale test on Linux CI (D-036).
+- ADR-0009 tooling (GoReleaser, supply-chain controls) stays Proposed until CI exists (D-033).
 
 ## Blockers
 

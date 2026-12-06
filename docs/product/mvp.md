@@ -1,6 +1,6 @@
 # MVP Scope
 
-> **Status: Approved decision** for scope ([D-017](../decisions.md), [D-018](../decisions.md)), 2026-12-05. MVP rules refined in [D-019](../decisions.md) and [D-020](../decisions.md) after QA review, and adjusted by [D-022/D-023](../decisions.md) after Architecture. Detailed behavior lives in [requirements.md](requirements.md) and [business-rules.md](business-rules.md) (Approved requirement, D-021, amended by D-022/D-023). No stack or architecture here (DEV, Architecture phase). Sources: [discovery.md](discovery.md), [reference-analysis.md](reference-analysis.md).
+> **Status: Approved decision** for scope ([D-017](../decisions.md), [D-018](../decisions.md)), 2026-12-05. MVP rules refined in [D-019](../decisions.md) and [D-020](../decisions.md) after QA review, and adjusted by [D-022/D-023](../decisions.md) after Architecture and by [D-024/D-028/D-030/D-032/D-034..D-037](../decisions.md) after the PoCs and QA rounds 3–4. Detailed behavior lives in [requirements.md](requirements.md) and [business-rules.md](business-rules.md) (Approved requirement, D-021, amended by D-022/D-023/D-024/D-028/D-030/D-032/D-034/D-035/D-036/D-037). No stack or architecture here (DEV, Architecture phase). Sources: [discovery.md](discovery.md), [reference-analysis.md](reference-analysis.md).
 
 ## Rationale
 
@@ -48,6 +48,6 @@ One repository per run, English output, proportional structure, strict no-invent
 |---|---|
 | Deleting the wrong repository | Irreversible. Mitigated by selection, preview and confirmation rules. Main QA focus |
 | Exposure when making repositories public | Old commits may contain secrets or personal data. Warning required (BR-07). No secret scan in the MVP (D-023) |
-| High-privilege credential | Deletion needs elevated GitHub permissions (H-11). `delete_repo` is requested only on first delete (FR-33, D-022) |
-| GitHub constraints | Forks are skipped on visibility change (D-023). Archived repositories still need verification (BR-Q2, PoC-4). Rate limits stop the batch (D-020) |
+| High-privilege credential | Deletion needs elevated GitHub permissions (H-11). `delete_repo` is requested only on first delete (FR-33, D-022). RepOps cannot revoke tokens on GitHub: already-issued tokens stay valid until they expire or the app is revoked on GitHub (FR-04, FR-32, D-028) |
+| GitHub constraints | Forks and archived repositories are skipped on visibility change (D-023, D-032). A visibility change too soon after another one is refused by GitHub and reported as failed, never retried (D-032). Rate limits stop the batch (D-020) |
 | README scope creep | The B3-6 expectations are large. Increment 2 keeps a reduced first cut (H-9) |
