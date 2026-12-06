@@ -1,6 +1,6 @@
 # ADR-0005: GitHub API Access: Plain HTTP, GraphQL Listing, REST Writes, Fail-Closed Revalidation
 
-- **Status:** Proposed, 2026-12-05. Items 4–6 (fail-closed revalidation, no redirects on writes, no retry) are already **required** by D-022 and the approved BR-17 / FR-34 / FR-35. Adopting `net/http` instead of an SDK needs owner approval. **PoC-4 done (2026-12-06):** redirect mapping (item 3) and fail-closed revalidation (item 4) confirmed live; new recommendations pending owner approval, see the [PoC-4 outcome](#poc-4-outcome-2026-12-06).
+- **Status:** Accepted (D-033), 2026-12-06. Standard `net/http` client, no SDK. Redirect mapping and recommendations (a)–(d) accepted (D-032) after PoC-4; items 4–6 required by D-022 and BR-17 / FR-34 / FR-35.
 - **Issue:** [#8](https://github.com/LorenaMuralha23/repops/issues/8)
 
 ## Context
@@ -17,6 +17,7 @@ RepOps needs about 7 GitHub calls. It must never retry a change request (FR-35) 
    | Identity, scopes, owned counts | `GET /user` (`X-OAuth-Scopes`, `public_repos`, `owned_private_repos`) |
    | Listing (all pages before display, FR-40) | GraphQL `viewer.repositories(ownerAffiliations: OWNER, first: 100)` with `databaseId`, `nameWithOwner`, `visibility`, `isFork`, `isArchived`, `pushedAt`, `description`, and the root tree entries for the README check (FR-06). Measured cost: 1 point per page |
    | Revalidation | `GET /repos/{owner}/{repo}` |
+   | 403 scope probe (item 4a for API 403s; ADR-0006 item 7c for git 403s; D-036/D-037; DEV design) | `GET /user` (status, `X-OAuth-Scopes`). For a git 403, the revalidation call follows. Read-only, never retried |
    | Visibility change | `PATCH /repos/{owner}/{repo}` |
    | Delete | `DELETE /repos/{owner}/{repo}` |
 
@@ -26,15 +27,30 @@ RepOps needs about 7 GitHub calls. It must never retry a change request (FR-35) 
    | Result | When | Executor action |
    |---|---|---|
    | `match` | 200 and `id`, `full_name`, owner, eligibility, fork and visibility all equal the snapshot (plus refs for delete-with-copy, ADR-0006) | Proceed |
-   | `mismatch` | 200 with any difference, 301, or 404 | `failed` "changed since preview" (or `skipped` per BR-13) |
-   | `error` | Network error, timeout, 5xx, unparseable body | `failed` "revalidation could not be completed" (FR-31) |
+   | `mismatch` | 200 with any difference, 301, or 404 | `failed` "changed since preview" (or `skipped` per BR-13, e.g. `archived: true` for a visibility change, D-032) |
+   | `error` | Network error, timeout, 5xx, unparseable body | `failed` "revalidation could not be completed" (FR-31), with the cause as sanitized detail (BR-17, FR-34) |
+   | 403 → **item 4a** | 403 that is **not** a rate limit (QA-A16; D-036/D-037) | Classified by item 4a: global → BR-18 stop; repository-specific or ambiguous → `failed` "revalidation could not be completed", detail "remote authorization refused (HTTP 403)" (plus "; cause could not be determined" when ambiguous) |
+   | `error` | Any other 4xx not listed in this table (QA-A16) | `failed` "revalidation could not be completed", with GitHub's sanitized message as detail. Single reason per the amended BR-17 / FR-34 (QA-A19) |
    | `error` → batch stop | 401, or 403/429 rate limit | BR-18 (`CredentialRejected` / `RateLimited(resetAt)`) |
 
-   The executor matches on the result **exhaustively**. Any unknown value is treated as `error`, never as `match`.
-5. **No retry** (FR-35). Exactly one change request per repository. BR-20 adds one read-only state check after an ambiguous error ("sent, no response"), which is not a retry.
+   The executor matches on the result **exhaustively**. Any unknown value is treated as `error`, never as `match`. The 403 rate-limit test uses GitHub's signals (`x-ratelimit-remaining: 0` or a secondary-limit message / `retry-after`); PoC-4 showed a non-rate-limit 403 carries `x-ratelimit-remaining` > 0.
+
+   **4a. Any non-rate-limit 403, API or git: global or repository-specific?** (BR-18 as amended by D-036/D-037; same probe as ADR-0006 item 7c; DEV design). BR-18 stops the batch on a global restriction, or when a required permission is gone, *wherever the failure is seen*. So the same classification runs for a 403 on the revalidation GET, on a PATCH/DELETE response, and from git. It is applied in this order, first match wins:
+
+   | # | Check | Result |
+   |---|---|---|
+   | 1 | Rate-limit signals (item 4) | BR-18 "rate limit reached". No probe |
+   | 2 | 403 response carries an `X-GitHub-SSO` header | Global: BR-18 "access restricted by GitHub", detail "single sign-on authorization required". No probe |
+   | 3 | **PATCH** 403 with GitHub's archived message (`Repository was archived so is read-only.`, PoC-4) | Repository-specific, no probe. This only happens if the repository was archived between revalidation and the write, since archived repositories are skipped up front (D-032, BR-13). `failed` with GitHub's sanitized message (FR-31 "other"; matches BR-13 and the FR-17 race fixture). Batch continues. Not `skipped`: the change request was sent and refused, and BR-13 skips only at preview or revalidation |
+   | 4 | Otherwise, **probe** `GET /user` (read-only, one request, never retried; not a retry under BR-11) | 401 → BR-18 "credential rejected". Rate limit → BR-18 "rate limit reached". 403 not rate limit → global, BR-18 "access restricted by GitHub". 200 without a scope the operation needs (`repo`; plus `delete_repo` for a deletion) → global, BR-18 "insufficient permission", detail "a required permission was removed". 200 with the scopes → **repository-specific** (row 5). Network error, timeout, 5xx or unparseable → **ambiguous** (row 5) |
+   | 5 | Repository-specific or ambiguous | That repository only, batch continues. Revalidation GET → `failed` "revalidation could not be completed", detail "remote authorization refused (HTTP 403)". PATCH/DELETE → `failed` "remote authorization refused (HTTP 403)" (FR-31), with GitHub's sanitized message as detail. "Insufficient permission" is used **only** for the BR-18 batch stop (row 4). Ambiguous adds "; cause could not be determined". A global cause that was missed is re-checked at the next repository's revalidation, because a 403 there runs this same classification, and a 401 or rate limit there stops the batch directly |
+
+   **Never probed:** 422 "previous visibility change is still in progress" (item 5: `failed`, GitHub's message plus "try again later"; a 422 is not a 403), 401, 404, 3xx, and rate-limit 403/429. The write itself is never re-sent (FR-35). A 403 on a write means the change was refused, so BR-20 does not apply.
+5. **No retry** (FR-35). Exactly one change request per repository. BR-20 adds one read-only state check after an ambiguous error ("sent, no response"), which is not a retry. Per D-032 (BR-20, FR-38): for a **visibility change**, a state check that still shows the old visibility is `unknown` ("verify on GitHub"), not `failed`; for a delete, "not applied" stays `failed`.
+   - **422 on a visibility change** "previous visibility change is still in progress" (D-032, FR-19, BR-11): `Other(msg)` → `failed` with GitHub's sanitized message plus a "try again later" hint. Never retried.
 6. **Rate limits.** Requests are serial, with at least 1 s between change requests. `retry-after` / `x-ratelimit-reset` are only reported (D-020), never waited on.
 7. **Timeouts.** Each request has its own timeout (initial value 30 s, tuned in implementation). Change requests use a context detached from cancellation (ADR-0002).
-8. **Errors** are typed (`CredentialRejected`, `RateLimited`, `NotFound`, `Forbidden`, `Redirected`, `Network`, `SentNoResponse`, `Other(msg)`). GitHub messages are wrapped as raw text and sanitized by the renderer into `SafeText` (NFR-08). Authorization headers are never included in errors (NFR-02).
+8. **Errors** are typed (`CredentialRejected`, `RateLimited`, `NotFound`, `Forbidden`, `Redirected`, `Network`, `SentNoResponse`, `Other(msg)`; plus `AccessRestricted` and `PermissionRemoved` from the item 4a probe, both BR-18 batch stops, D-037). `Forbidden` (a repository-specific or ambiguous 403 after the probe) is per repository: "remote authorization refused (HTTP 403)" on a write, "revalidation could not be completed" on revalidation. `PermissionRemoved` alone maps to "insufficient permission". GitHub messages are wrapped as raw text and sanitized by the renderer into `SafeText` (NFR-08). Authorization headers are never included in errors (NFR-02).
 
 ## PoC-4 Outcome (2026-12-06)
 
@@ -57,9 +73,9 @@ Evidence: [PoC-4 phase A](../poc-plan.md#poc-4-status-phase-a) (offline fake) an
 | # | Recommendation | Why |
 |---|---|---|
 | (a) | Keep items 3–5 as written. No change: the observed codes match the design | Confirmed live |
-| (b) | Map 422 "previous visibility change is still in progress" to `Other(msg)` → `failed`, with GitHub's sanitized message and a hint to try again later. **Never retry automatically** (FR-35). This needs no new error type. The renderer may detect the message to add the hint | The MVP sends at most one visibility change per repository per batch, so this only happens when a change on the same repository was made seconds earlier (a previous run, or another client) |
-| (c) | After an ambiguous visibility change (BR-20), a state check that shows the old visibility may be a change still in progress. Report it as `unknown` ("verify on GitHub"), not `failed`, unless the state check is clearly conclusive. **Open question** for the owner/PO, because it touches BR-20's "not applied → failed" rule | GitHub applies visibility changes asynchronously (inferred from the 422). Not observed directly |
-| (d) | Archived repositories: depends on the BR-Q2 decision (PO). Either attempt and report the 403 as `Forbidden` → `failed` (current BR-13 wording), or skip them up front using `isArchived` (listing) and `archived` (revalidation GET). DEV recommends skipping up front | Both are implementable with the existing calls |
+| (b) | Map 422 "previous visibility change is still in progress" to `Other(msg)` → `failed`, with GitHub's sanitized message and a hint to try again later. **Never retry automatically** (FR-35). This needs no new error type. The renderer may detect the message to add the hint. *Now Decision item 5* | The MVP sends at most one visibility change per repository per batch, so this only happens when a change on the same repository was made seconds earlier (a previous run, or another client) |
+| (c) | After an ambiguous visibility change (BR-20), a state check that shows the old visibility may be a change still in progress. Report it as `unknown` ("verify on GitHub"), not `failed`, unless the state check is clearly conclusive. *Resolved by D-032 (3): old visibility → `unknown`; BR-20 and FR-38 amended by the PO; now Decision item 5* | GitHub applies visibility changes asynchronously (inferred from the 422). Not observed directly |
+| (d) | Archived repositories: depends on the BR-Q2 decision (PO). Either attempt and report the 403 as `Forbidden` → `failed` (current BR-13 wording), or skip them up front using `isArchived` (listing) and `archived` (revalidation GET). DEV recommends skipping up front. *Resolved by D-032 (4): skipped up front, reason "archived" (BR-13); see Decision item 4* | Both are implementable with the existing calls |
 
 ## Alternatives Considered
 

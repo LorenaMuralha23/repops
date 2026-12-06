@@ -15,7 +15,7 @@ Labels used: **Verified** (checked in official docs or by a read-only call), **A
 | Architecture style | Lightweight ports-and-adapters, single module | [0002](adr/0002-architecture-style.md) |
 | OD-2/OD-3 Auth | OAuth App + device flow, classic scopes: `repo` at login, `delete_repo` on first delete | [0003](adr/0003-github-authentication.md) |
 | OD-4 No keyring | Fail with a clear message; no plaintext fallback | [0004](adr/0004-credential-storage.md) |
-| OD-5 Local copy | Bare mirror via system `git` | [0006](adr/0006-local-copy-system-git.md) |
+| OD-5 Local copy | Bare clone via system `git` (D-032; was bare mirror) | [0006](adr/0006-local-copy-system-git.md) |
 | OD-6 Partial folder | Temporary folder, renamed after verification | [0006](adr/0006-local-copy-system-git.md) |
 | OD-7 Forks | Skipped on visibility change (BR-13) | Product (D-023) |
 | OD-8 README | Root-level `README*`, case-insensitive (FR-06) | Product (D-023) |
@@ -122,7 +122,7 @@ Pacing: requests are serial. Wait at least 1 s between mutating requests ([best 
 | System `git` (≥ 2.32) | Reference implementation, fast, handles any repository. Auth is injected through `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_n`/`GIT_CONFIG_VALUE_n` env vars (a URL-scoped `http.extraHeader`), so the token is neither on the command line nor in `.git/config` | Prerequisite on the user's machine. Process handling and stderr parsing | **Chosen (D-022)** |
 | JGit (EDL-1.0) | No external prerequisite | Large dependency, slower on big repositories, native-image friction, separate LFS module, Java only | Reject |
 
-**Approved decision (D-022/D-023):** bare mirror into a temporary folder, verified, then renamed. The isolated child-process environment (QA-A01), the minimum version 2.32 and the folder rules (QA-A13) are in [ADR-0006](adr/0006-local-copy-system-git.md).
+**Approved decision (D-022/D-023, amended by D-032):** bare clone (`--bare`, was bare mirror) into a temporary folder, verified, then renamed. The isolated child-process environment (QA-A01), the minimum version 2.32 and the folder rules (QA-A13) are in [ADR-0006](adr/0006-local-copy-system-git.md).
 
 ### 2.6 Other candidates
 
@@ -173,7 +173,7 @@ repops/
     ports/      GitHubGateway, LocalCopier, CredentialStore + typed errors
   adapters/
     github/     HTTP client (no retry; no redirect following on writes or revalidation), GraphQL listing, error mapping
-    gitcopy/    git process runner (isolated env, URL-scoped auth header, bare mirror, ref verification, temp folder + rename)
+    gitcopy/    git process runner (isolated env, URL-scoped auth header, bare clone, ref verification, temp folder + rename)
     keychain/   OS credential store
 ```
 
@@ -189,7 +189,7 @@ Go layout: `cmd/repops` + `internal/...` (see ADR-0002).
 | BR-19 interruption | The signal handler sets `CancellationToken`. The executor checks it before each step; a running `git` process is terminated and its copy is `Failed` (incomplete) |
 | BR-20 ambiguity | Gateway distinguishes "sent, no response" (timeout/IO after send) from "not sent". The executor then does one read-only state check: `Succeeded` / `Failed` / `Unknown` |
 | FR-35 no retry | No retry code path exists. The adapter test asserts exactly one change request per repository |
-| NFR-05 exit status | `ExitStatus.classify(phase, outcomes)` is a pure function. **Approved (D-023):** `0` success, `1` failure, `2` usage error, `3` partial failure, `4` cancelled. A top-level crash handler maps panics to `1` (QA-A07, [ADR-0008](adr/0008-exit-status-codes.md)) |
+| NFR-05 exit status | `ExitStatus.classify(phase, outcomes)` is a pure function. **Approved (D-023):** `0` success, `1` failure, `2` usage error, `3` partial failure, `4` cancelled. A top-level crash handler shows the partial report and classifies panics by the outcomes reached, `1` or `3` (QA-A07, D-024, [ADR-0008](adr/0008-exit-status-codes.md)) |
 | NFR-08 | `core/text` produces a `SafeText` type, which is the only text type the `cli` renderers accept. It covers repository metadata, GitHub messages and `git` stderr (QA-A08) |
 
 ### 3.4 CLI organization (Suggestion, for the per-feature specs)

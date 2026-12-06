@@ -1,6 +1,6 @@
 # Proof-of-Concept Plan (MVP)
 
-> **Status:** Prerequisites answered in D-025. PoC-1 executed on Windows ([results](#poc-1-results)); PoC-2 executed on Windows, offline and against real GitHub with the machine account ([phase A](#poc-2-status-phase-a), [phase B results](#poc-2-results-phase-b)); ADR outcomes accepted (D-028); PoC-3 executed on Windows, locally and against real GitHub with the machine account ([phase A](#poc-3-status-phase-a), [phase B results](#poc-3-results-phase-b)); ADR-0006 updates accepted (D-029, D-030) except item (e); PoC-4 executed on Windows, offline and against real GitHub with the machine account ([phase A](#poc-4-status-phase-a), [phase B results](#poc-4-results-phase-b)); its ADR-0005/ADR-0006 recommendations and the BR-Q2 answer are pending owner/PO approval. **All planned PoCs are executed.** Issue [#8](https://github.com/LorenaMuralha23/repops/issues/8). Context: [ADRs](adr/), [test strategy](test-strategy.md).
+> **Status:** Prerequisites answered in D-025. PoC-1 executed on Windows ([results](#poc-1-results)); PoC-2 executed on Windows, offline and against real GitHub with the machine account ([phase A](#poc-2-status-phase-a), [phase B results](#poc-2-results-phase-b)); ADR outcomes accepted (D-028); PoC-3 executed on Windows, locally and against real GitHub with the machine account ([phase A](#poc-3-status-phase-a), [phase B results](#poc-3-results-phase-b)); ADR-0006 updates accepted (D-029, D-030) except item (e); PoC-4 executed on Windows, offline and against real GitHub with the machine account ([phase A](#poc-4-status-phase-a), [phase B results](#poc-4-results-phase-b)); its ADR-0005/ADR-0006 recommendations and the BR-Q2 answer are accepted (D-032, D-033). **All planned PoCs are executed.** Issue [#8](https://github.com/LorenaMuralha23/repops/issues/8). Context: [ADRs](adr/), [test strategy](test-strategy.md).
 > PoCs are throwaway code. They produce evidence for the ADRs marked *Proposed* and are never merged as production code.
 
 ## Which PoCs Are Still Needed (Go Chosen)
@@ -344,7 +344,7 @@ Run on 2026-12-06 on Windows (git 2.54.0.windows.1). The orchestrator ran the sp
 | BR-Q2 answer goes to the PO | **Answered (live):** an archived repository's visibility **cannot** be changed in either direction (403 `"Repository was archived so is read-only."`), and an archived repository **can** be deleted (204). The draft answer and recommendation for the PO are in Issue #8. Product docs are unchanged |
 | ADR-0005 redirect mapping confirmed or corrected | **Confirmed (live):** 301 on GET and 307 on PATCH/DELETE, `Location` = `/repositories/{id}`. Go with `http.ErrUseLastResponse` returned the 3xx without following it, and nothing changed on GitHub. See [ADR-0005 PoC-4 outcome](adr/0005-github-api-access.md#poc-4-outcome-2026-12-06) |
 | Delete follow-up and BR-20 state check | **Met (live):** after a 204, GET by name and by id both return 404 (`applied`). A renamed repository answers 301 by name and 200 by id (`not applied`). "Unknown" (network/5xx) is offline only |
-| `--mirror` vs `--bare` measured (ADR-0006 (e)) | **Met (live).** Recommendation in [ADR-0006](adr/0006-local-copy-system-git.md#poc-4-measurement-2026-12-06), pending owner approval |
+| `--mirror` vs `--bare` measured (ADR-0006 (e)) | **Met (live).** Recommendation in [ADR-0006](adr/0006-local-copy-system-git.md#poc-4-measurement-2026-12-06), accepted (D-032): `--bare` |
 | No repository remains on the machine account | **Met:** C1–C3 404 for every name and id, and the owner observed the account's repository list. GitHub keeps deleted repositories restorable by the account owner for a limited time |
 | Account guard before every token command (QA-A22) | **Met live** (every command). The failure case is tested offline only |
 | Token never in output or files | **Met live** (`leakcheck` 0) |
@@ -367,3 +367,14 @@ Not covered: macOS/Linux; writes addressed by `/repositories/{id}` (not attempte
 | QA-A12 macOS argv, threat model | ADR-0004 (source-verified), PoC-2 exit criteria | Addressed; runtime check on macOS depends on P-7 |
 | QA-A13 visible temp name, empty target, stale temp | ADR-0006 item 6, PoC-3 | Addressed |
 | QA-A14 supply chain | ADR-0009 item 5 | Addressed as Proposed; **deferred** to CI setup (no code yet, D-016) |
+| QA-A15 TLS leak-test server, test-only scope option | [Test strategy](test-strategy.md#mandatory-security-tests-d-022), PoC-3 phase A | Addressed: PoC-3 used `httptest.NewTLSServer` with `GIT_ALLOW_PROTOCOL=https` unchanged, unexported scope/CA options, and a production-constructor scope test |
+| QA-A16 non-rate-limit 403 / other 4xx on revalidation | ADR-0005 item 4, test strategy | Addressed: single reason "revalidation could not be completed", cause as sanitized detail (amended BR-17/FR-34) |
+| QA-A17 refresh after confirmation | ADR-0003 item 6, test strategy | Addressed (consistent with D-028); rotated pair not stored → all `not executed` "credential could not be saved", exit `1` (D-034(4)) |
+| QA-A20(2) crash exit code | ADR-0008 item 3, test strategy | Addressed per D-024 |
+| QA-A22 login guard in every PoC | PoC-2, PoC-3, PoC-4 (D-026) | **Satisfied:** PoC-2, PoC-3 and PoC-4 each ran the `GET /user` account guard (`yeahOkLu23`) right after the device flow and before any other token use, discarding the token on a mismatch; met live in each phase B and tested offline for the failure case (see each PoC's status/results). PoC-1 uses no token |
+| QA-A23 crash before any repository | ADR-0008 Consequences, test strategy | Addressed |
+| QA-A24 Windows path limit placement and tests | ADR-0006 item 6 and path-limit rationale (D-034(1)), test strategy | Addressed; product placement decided by D-034(1) |
+| QA-A25 logout/upgrade token notice | ADR-0003 items 3 and 8 (D-028) | Addressed |
+| QA-A26 path-limit unit | ADR-0006 path-limit rationale (UTF-8 bytes, conservative policy), test strategy | Addressed (D-035) |
+| QA-A27 locale in the git environment | ADR-0006 item 3 table, test strategy | Addressed (D-035) |
+| QA-A28 report boundary and guarantee scope | ADR-0008 items 3–4, test strategy | Addressed (D-035) |
