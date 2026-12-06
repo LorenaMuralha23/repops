@@ -1,6 +1,6 @@
 # Proof-of-Concept Plan (MVP)
 
-> **Status:** Prerequisites answered in D-025. PoC-1 executed on Windows ([results](#poc-1-results)); PoC-2 executed on Windows, offline and against real GitHub with the machine account ([phase A](#poc-2-status-phase-a), [phase B results](#poc-2-results-phase-b)); ADR outcomes accepted (D-028); PoC-3 executed on Windows, locally and against real GitHub with the machine account ([phase A](#poc-3-status-phase-a), [phase B results](#poc-3-results-phase-b)); ADR-0006 updates pending owner approval except D-029; PoC-4 not started. Issue [#8](https://github.com/LorenaMuralha23/repops/issues/8). Context: [ADRs](adr/), [test strategy](test-strategy.md).
+> **Status:** Prerequisites answered in D-025. PoC-1 executed on Windows ([results](#poc-1-results)); PoC-2 executed on Windows, offline and against real GitHub with the machine account ([phase A](#poc-2-status-phase-a), [phase B results](#poc-2-results-phase-b)); ADR outcomes accepted (D-028); PoC-3 executed on Windows, locally and against real GitHub with the machine account ([phase A](#poc-3-status-phase-a), [phase B results](#poc-3-results-phase-b)); ADR-0006 updates accepted (D-029, D-030) except item (e); PoC-4 executed on Windows, offline and against real GitHub with the machine account ([phase A](#poc-4-status-phase-a), [phase B results](#poc-4-results-phase-b)); its ADR-0005/ADR-0006 recommendations and the BR-Q2 answer are pending owner/PO approval. **All planned PoCs are executed.** Issue [#8](https://github.com/LorenaMuralha23/repops/issues/8). Context: [ADRs](adr/), [test strategy](test-strategy.md).
 > PoCs are throwaway code. They produce evidence for the ADRs marked *Proposed* and are never merged as production code.
 
 ## Which PoCs Are Still Needed (Go Chosen)
@@ -10,7 +10,7 @@
 | PoC-1 Selection TUI | **Yes** | Chooses between `huh` and a custom Bubble Tea model. Checks Windows terminals | ADR-0007 |
 | PoC-2 Auth + keychain | **Yes** | Device flow, scope upgrade, **refresh without a client secret (unverified)**, keychain behavior | ADR-0003 items 6–7, ADR-0004 item 2 |
 | PoC-3 Local copy | **Yes** | Confirms the QA-A01 isolation settings and builds the QA-A02 leak-test harness. Windows rename cases | ADR-0006 |
-| PoC-4 GitHub constraints | **Yes, before the visibility/delete specs are final** | BR-Q2 (archived) is still open; confirms redirect status codes | BR-13 (PO), ADR-0005 |
+| PoC-4 GitHub constraints | **Yes, before the visibility/delete specs are final** (executed 2026-12-06) | BR-Q2 (archived) is still open; confirms redirect status codes | BR-13 (PO), ADR-0005 |
 | ~~PoC-5 GraalVM~~ | **Dropped** | Java not chosen (ADR-0001) | — |
 
 **Recommended order:** P-1 → **PoC-1** (needs no GitHub account, so it can start while the owner does P-2/P-3) → **PoC-2** → **PoC-3** → **PoC-4**. Total effort is about 3.5 days.
@@ -282,6 +282,76 @@ Not covered: macOS/Linux; real disk-full. D-029 (explicit schannel) is a product
   5. Delete all remaining test repositories.
 - **Exit criteria:** status codes and sanitized messages for each step are recorded in Issue #8. The BR-Q2 answer goes to the PO. ADR-0005's redirect mapping is confirmed or corrected. No repository remains on the machine account.
 - **Effort:** 0.5 day. **Prerequisites:** P-1, P-2, P-3, P-6, and PoC-2 done.
+
+### PoC-4 status (phase A)
+
+- **Implemented, tested offline only (2026-12-05).** Spike in [`spikes/poc4-github-constraints/`](../../spikes/poc4-github-constraints/README.md) (throwaway; stdlib + system `git` for the sizecheck; module dependency only `zalando/go-keyring` v0.2.8 to reuse the PoC-2 login, keyring service `repops-poc2`). There were no calls to github.com. Tests use two `httptest` servers (OAuth and REST) as a fake GitHub.
+- Evidence: `go test -count=1 ./...` → `ok` (27 tests, 22 subtests, 0 failures, 0 skips) and `go vet ./...` clean, on Windows with Go 1.27.4. Mutation checks caught: following redirects, an always-open token gate, the transport repository allowlist turned off, and skipping the revalidation GET. One mutation survived: not clearing earlier approvals when the guard fails. That clearing is a second layer only; the command still stops, and a test covers that.
+- **Covered offline:**
+  - **Account guard (D-026, QA-A22):** `GET /user` must return `yeahOkLu23` before any other call, for every command. A wrong account → token deleted, only `GET /user` sent. The transport also refuses any API call other than `GET /user` with a token that has not passed the guard in this process.
+  - **Write allowlist in code:** owner `yeahOkLu23` only; names `repops-e2e-poc3-k7m2q9` or `repops-e2e-poc4-<suffix>`; create and rename targets `repops-e2e-poc4-*` only. Checked before the token is loaded and again in the transport, including the JSON body: one field per PATCH; created repositories must be private and empty.
+  - **Redirects:** never followed. A 301 on revalidation → mismatch, no write sent. A 307 on PATCH/DELETE → "changed since preview", not re-sent. This holds even when the redirect points to another host.
+  - **Status mapping (ADR-0005 item 8)** and tri-state revalidation, including 403 with `x-ratelimit-remaining: 0` or `retry-after` → rate limited (reported, not waited on).
+  - **Delete:** refused locally without `delete_repo`. 204 → follow-up GET by name and by id. Ambiguous timeout → one BR-20 state check: `succeeded` or `unknown`. DELETE is sent once.
+  - **Output:** server text sanitized; no token or token-shaped string in any output.
+  - **Sizecheck:** per-step timeout and Ctrl+C kill the git process tree and remove the temporary copies. This fixes the PoC-3 run, which had to be stopped by hand.
+- **Assumptions in the fake, to be confirmed live:** 301 for GET and 307 for PATCH/DELETE on an old name; 403 "Repository was archived so is read-only." for a visibility change on an archived repository.
+- **Phase B** (BR-Q2, TQ-1 redirect codes, deletion follow-up, ADR-0006 (e)) was approved in D-031 and run on 2026-12-06. Results are below. The plan used the kept PoC-3 repository plus one new **empty** repository. The original plan's three repositories and fork of `octocat/Spoon-Knife` were dropped: fork handling was already decided in D-023.
+
+### PoC-4 results (phase B)
+
+Run on 2026-12-06 on Windows (git 2.54.0.windows.1). The orchestrator ran the spike binary, built into `%TEMP%\repops-poc4\`, with the operations approved in D-031. The owner authorized both device flows as `yeahOkLu23` (D-026). Source: the output log `%TEMP%\repops-poc4\poc4-phaseB.log`, relayed in Issue #8. Every token command passed the account guard first. R1 = `yeahOkLu23/repops-e2e-poc3-k7m2q9` (id 1485307520, private, never made public). R2 = `yeahOkLu23/repops-e2e-poc4-arc5v1` (id 1485336549, empty).
+
+**Deviations from the approved plan**
+
+| Deviation | Effect |
+|---|---|
+| R2 already existed: the owner had created it in the web UI (**public**, empty, no description, 2026-12-06T03:07:23Z) and confirmed this. W1 (`create`) was skipped | The non-archived visibility steps ran as private (200) → public (**422**, see below) → private (skipped by BR-13: already private), then archive |
+| W5 (archived, private → public) was refused, so W6 was skipped and the approved contingency ran on R2: unarchive (200), wait 15 s, public (200), wait 15 s, archive (200), private → refused | Both directions on an archived repository were tested. R2 was public, and empty, until its deletion |
+| No other deviation. R1 was never public. The `create` command and the empty-repository archive case (D-031 stop condition) were not exercised: R2 had no commits and archiving it worked | — |
+
+**Observed live**
+
+| Step | Request | Result |
+|---|---|---|
+| R0 | `GET` R1, `GET` R2 | R1 200 (private, not archived, not a fork); R2 200 (public, not archived) |
+| W2' | `PATCH` R2 `{"visibility":"private"}` | **200**, visibility private in the response |
+| W3' | `PATCH` R2 `{"visibility":"public"}` about 2 s later | **422** `"Failed to update visibility. A previous visibility change is still in progress."` |
+| W4 | `PATCH` R2 `{"archived":true}` | **200**, archived true |
+| W5 | `PATCH` archived R2 `{"visibility":"public"}` | **403** `"Repository was archived so is read-only."` (`x-ratelimit-remaining` 4980, so not a rate limit) |
+| Contingency | unarchive / public / archive on R2 (15 s apart) | 200 / 200 / 200 |
+| Contingency | `PATCH` archived R2 `{"visibility":"private"}` | **403** `"Repository was archived so is read-only."` |
+| `upgrade` | device flow `repo delete_repo` | `[delete_repo, repo]`, guard passed |
+| W7 | `DELETE` archived R2 (after revalidation `match`) | **204**; then `GET` by name **404** and `GET /repositories/1485336549` **404** → `applied` |
+| W8 | `PATCH` R1 `{"name":"repops-e2e-poc4-k7m2q9"}` | **200**, same id |
+| R1a | `GET` old name; `GET /repositories/1485307520` | **301**, `Location: https://api.github.com/repositories/1485307520`, message `"Moved Permanently"`; by id **200** with the new `full_name` |
+| R1b | `GET` new name | 200 |
+| W9 | `PATCH` old name `{"visibility":"private"}` without revalidation | **307**, same `Location`, not re-sent |
+| W10 | `delete` old name with revalidation | Revalidation `GET` **301** → `mismatch` → `Write request NOT sent (fail-closed, BR-17)` |
+| W11 | `DELETE` old name without revalidation | **307**, not re-sent. **R1 was not deleted** (W12's revalidation found it at the new name) |
+| W12 | `DELETE` new name with `-id` check | **204**; then 404 / 404 → `applied` |
+| S1 | `sizecheck octocat/Spoon-Knife` (anonymous) | Advertised heads 3, tags 0, **pull 65000**. `--bare` **30.7 KiB** in 0.8 s; `--mirror` **1.96 GiB** in 3 min 11 s (ratio about 66,842) |
+| S2 | `sizecheck spf13/cobra` (anonymous) | Heads 8, tags 29, pull 1683. `--bare` **2.23 MiB** (all 8 heads and 29 tags present); `--mirror` **14.21 MiB** (ratio 6.37) |
+| C1–C3 | `state` on both R1 names and R2, with `-id` | All **404 / 404** → `applied` |
+| `leakcheck` | log + build folder | `scanned 5 file(s); ... matches: 0` |
+| `logout` | keyring | Entry deleted, revocation link shown. The machine account's repository list then showed only its profile repository |
+
+**Exit-criteria verdicts**
+
+| Criterion | Verdict |
+|---|---|
+| Status codes and sanitized messages recorded in Issue #8 for each step | **Met** (table above; `[DEV]` comment on #8) |
+| BR-Q2 answer goes to the PO | **Answered (live):** an archived repository's visibility **cannot** be changed in either direction (403 `"Repository was archived so is read-only."`), and an archived repository **can** be deleted (204). The draft answer and recommendation for the PO are in Issue #8. Product docs are unchanged |
+| ADR-0005 redirect mapping confirmed or corrected | **Confirmed (live):** 301 on GET and 307 on PATCH/DELETE, `Location` = `/repositories/{id}`. Go with `http.ErrUseLastResponse` returned the 3xx without following it, and nothing changed on GitHub. See [ADR-0005 PoC-4 outcome](adr/0005-github-api-access.md#poc-4-outcome-2026-12-06) |
+| Delete follow-up and BR-20 state check | **Met (live):** after a 204, GET by name and by id both return 404 (`applied`). A renamed repository answers 301 by name and 200 by id (`not applied`). "Unknown" (network/5xx) is offline only |
+| `--mirror` vs `--bare` measured (ADR-0006 (e)) | **Met (live).** Recommendation in [ADR-0006](adr/0006-local-copy-system-git.md#poc-4-measurement-2026-12-06), pending owner approval |
+| No repository remains on the machine account | **Met:** C1–C3 404 for every name and id, and the owner observed the account's repository list. GitHub keeps deleted repositories restorable by the account owner for a limited time |
+| Account guard before every token command (QA-A22) | **Met live** (every command). The failure case is tested offline only |
+| Token never in output or files | **Met live** (`leakcheck` 0) |
+
+**New finding:** a second visibility change on the same repository about 2 s after a successful one returned **422** "a previous visibility change is still in progress". After a 15 s wait the change succeeded. The exact window was not measured. Consequences are in ADR-0005's PoC-4 outcome.
+
+Not covered: macOS/Linux; writes addressed by `/repositories/{id}` (not attempted, still undocumented); the BR-20 "unknown" path against real GitHub; the length of the 422 window.
 
 ## QA Minor Items: Where Each Is Handled
 
