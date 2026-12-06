@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"fmt"
 	"io"
 )
 
@@ -20,13 +19,19 @@ change their visibility. Deleting a repository needs a separate permission,
 which RepOps asks for only the first time you delete one.
 
 You approve the access on GitHub's own page, using a code that RepOps shows.
-Only enter codes that you started yourself in RepOps.
+Only enter codes that you started yourself in RepOps. Press Ctrl+C while
+RepOps waits to cancel; nothing is saved.
+
+If RepOps is already connected, it says so and changes nothing. To connect a
+different account, run "repops logout" first.
 
 The credential is stored only in the system keychain (Windows Credential
 Manager, macOS Keychain, or a Linux Secret Service such as GNOME Keyring or
 KWallet). RepOps never stores credentials in files.
 `,
-			run: notImplemented("login"),
+			run: func(ctx context.Context, stdout, stderr io.Writer) int {
+				return runLogin(ctx, deps, stdout, stderr)
+			},
 		},
 		{
 			name:    "logout",
@@ -41,16 +46,5 @@ https://github.com/settings/applications.
 				return runLogout(deps, stdout, stderr)
 			},
 		},
-	}
-}
-
-// notImplemented is the placeholder for commands whose behavior lands in later
-// slices of Issue #9 (D-041). It fails visibly (exit 1, "could not start",
-// ADR-0008) and never reports success. Removed when the command is implemented.
-func notImplemented(name string) func(context.Context, io.Writer, io.Writer) int {
-	return func(_ context.Context, _, stderr io.Writer) int {
-		fmt.Fprintf(stderr, "repops %s: not implemented yet. RepOps is in development "+
-			"(https://github.com/LorenaMuralha23/repops/issues/9); nothing was done.\n", name)
-		return ExitFailure
 	}
 }

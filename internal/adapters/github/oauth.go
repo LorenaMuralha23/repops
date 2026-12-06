@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/LorenaMuralha23/repops/internal/core/ports"
 	"github.com/LorenaMuralha23/repops/internal/core/text"
@@ -64,7 +66,7 @@ func (c *Client) RequestDeviceCode(ctx context.Context, scopes []string) (ports.
 	if w.DeviceCode == "" || w.UserCode == "" || w.VerificationURI == "" || !okExpiry || !okInterval {
 		return ports.DeviceCode{}, unexpected(step, r.status, "incomplete device code response")
 	}
-	if !strings.HasPrefix(w.VerificationURI, verificationPrefix) {
+	if !validVerificationURL(w.VerificationURI) {
 		// S-17: the URL is neither returned nor quoted.
 		return ports.DeviceCode{}, unexpected(step, r.status, "verification URL is not under "+verificationPrefix)
 	}
@@ -75,6 +77,23 @@ func (c *Client) RequestDeviceCode(ctx context.Context, scopes []string) (ports.
 		ExpiresIn:       expiresIn,
 		Interval:        interval,
 	}, nil
+}
+
+// validVerificationURL accepts only an https URL on host github.com (S-17,
+// QA-V13): the raw value must start with verificationPrefix, contain no
+// space, control, format (bidi) rune or backslash, and parse with
+// net/url to scheme https, host exactly github.com, no user info.
+func validVerificationURL(raw string) bool {
+	if !strings.HasPrefix(raw, verificationPrefix) {
+		return false
+	}
+	for _, r := range raw {
+		if r == utf8.RuneError || r == 0x5c || unicode.IsSpace(r) || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			return false
+		}
+	}
+	u, err := url.Parse(raw)
+	return err == nil && u.Scheme == "https" && u.Host == "github.com" && u.User == nil && u.Opaque == ""
 }
 
 // tokenWire is a token-endpoint response: a token pair or an OAuth error.

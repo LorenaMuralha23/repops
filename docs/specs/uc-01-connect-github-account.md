@@ -1,6 +1,7 @@
 # UC-01: Connect GitHub Account
 
 - **Status: Approved (D-040), 2026-12-06** — all suggestions S-1..S-19 approved (revision 3: QA findings [QA-S01..QA-S22](../qa/spec-review-uc-01.md) addressed; OQ-1..OQ-3 decided in D-039)
+- **Amended by D-043, 2026-12-06** (still Approved): rate limit and non-rate-limit 403 at connect and in the guard ([QA-V18](../qa/validation-uc-01-slice-3.md), replaces plan assumption A-4); plan assumptions A-1..A-3 recorded as approved behavior with QA's scope notes; proxy note (QA-V17). Every amended passage is marked "amended by D-043"; new ACs AC-51..AC-57
 - **Issue:** [#9](https://github.com/LorenaMuralha23/repops/issues/9)
 - **Date:** 2026-12-06
 - Structure, labels and AC levels: [docs/specs/README.md](README.md)
@@ -35,7 +36,7 @@ The user connects RepOps to their own GitHub account, learns which permissions R
 
 | Requirement | Verified in UC-01 (capability) | Re-verified end-to-end in |
 |---|---|---|
-| FR-03 | AC-12, AC-36, AC-14, AC-41, AC-45 | #10 (UC-02: listing with no or rejected connection), and #13/#14 for the bulk operations |
+| FR-03 | AC-12, AC-36, AC-14, AC-41, AC-45; AC-52, AC-54 (amended by D-043) | #10 (UC-02: listing with no or rejected connection), and #13/#14 for the bulk operations |
 | FR-32 | AC-25, AC-38 | #10 (UC-02: a listing after logout fails per FR-03) |
 | FR-33 | AC-17..AC-24, AC-46, AC-49 | #10 (UC-02: listing succeeds without delete permission), #13 (UC-04: visibility change succeeds without delete permission), #14 (UC-05: starting a deletion triggers the request; declining leaves every repository and folder unchanged; live AC-32b) |
 
@@ -48,9 +49,10 @@ Adding these re-verification criteria to #10, #13 and #14, and adjusting Issue #
 | Use case | UC-01 ([mvp.md](../product/mvp.md)), D-017 |
 | Requirements | FR-01, FR-02, FR-03, FR-04, FR-32, FR-33 ([requirements.md](../product/requirements.md)) |
 | NFRs | NFR-01, NFR-02, NFR-03, NFR-04, NFR-05, NFR-08, NFR-12 |
-| Business rules | BR-15; BR-18 (boundary only) ([business-rules.md](../product/business-rules.md)) |
-| Decisions | D-019, D-022, D-023, D-025, D-026, D-028, D-033, D-034(4) (boundary), **D-039** (OQ-1..OQ-3 of this spec) |
-| Architecture (constraints) | [ADR-0003](../architecture/adr/0003-github-authentication.md), [ADR-0004](../architecture/adr/0004-credential-storage.md), [ADR-0008](../architecture/adr/0008-exit-status-codes.md) |
+| Business rules | BR-15; BR-18 (boundary only; its reasons "rate limit reached" and "access restricted by GitHub" reused at connect and in the guard, amended by D-043) ([business-rules.md](../product/business-rules.md)) |
+| Decisions | D-019, D-020, D-022, D-023, D-025, D-026, D-028, D-033, D-034(4) (boundary), D-037, **D-039** (OQ-1..OQ-3 of this spec), **D-043** (amendment: QA-V18, A-1..A-3, QA-V17) |
+| Architecture (constraints) | [ADR-0003](../architecture/adr/0003-github-authentication.md), [ADR-0004](../architecture/adr/0004-credential-storage.md), [ADR-0005](../architecture/adr/0005-github-api-access.md) (item 4a, amended by D-043), [ADR-0008](../architecture/adr/0008-exit-status-codes.md); [UC-01 plan](../architecture/plans/uc-01-implementation-plan.md) assumptions A-1..A-4 |
+| QA | [Slice-3 validation](../qa/validation-uc-01-slice-3.md): QA-V17, QA-V18, opinion on A-1..A-4 (amended by D-043) |
 
 ## 3. Definitions
 
@@ -74,6 +76,8 @@ Adding these re-verification criteria to #10, #13 and #14, and adjusting Issue #
 
 Nothing is recorded until step 5 succeeds. Any failure in steps 1–5 leaves no new entry and exits `1`.
 
+[AD D-043, plan A-3] **Interrupt after the write started** (amended by D-043): once the step-5 write has started, an interrupt does not stop it; the write completes and the run reports success (step 6, exit `0`). This also applies when §4.2 replaces an entry. An interrupt **before** the write starts follows §4.3 (AC-34). AC-57.
+
 ### 4.2 Connect when an entry already exists
 
 RepOps runs validation (§4.4 steps 1–3) on the stored credential first [AD D-039].
@@ -84,6 +88,9 @@ RepOps runs validation (§4.4 steps 1–3) on the stored credential first [AD D-
 | GitHub rejects the stored credential (refresh rejected, or `GET /user` 401), or it lacks `repo` | Says so and runs §4.1 from step 2. On success the old entry is replaced | `0` / per §4.3 | [S-3] |
 | The new authorization is for a **different account** `M` | Accepted, because the old credential was already rejected; output "now connected as `M` (was `L`)". Exactly one RepOps entry remains, for `M` | `0` | [S-3] |
 | Login renamed on GitHub (entry stored for `L`, `GET /user` returns `L2`) | Treated as usable; "already connected as `L2`". Exactly one RepOps entry remains, for `L2` | `0` | [S-15] |
+| Login renamed and the re-key write fails (amended by D-043) | Still "already connected as `L2`"; the entry keeps its credential, and only the stored login field stays stale. Applies only when that write carries no new token pair; if it also stores a refreshed pair, the §4.4 row "refresh rotated the pair but the write fails" takes precedence (exit `1`) | `0` | [AD D-043, plan A-1, QA scope note] |
+| Validation hits a rate limit (refresh, or `GET /user`) (amended by D-043) | A rate limit on the refresh follows §4.4 (continue with the current token). A rate limit on `GET /user`: "rate limit reached", with the reset time when GitHub provides it; no authorization starts; entry unchanged | `1` | [AD D-043], BR-18, NFR-05 |
+| `GET /user` returns 403 that is not a rate limit (amended by D-043) | "access restricted by GitHub", with GitHub's sanitized message; no authorization starts; entry unchanged | `1` | [AD D-043], BR-18, D-037, ADR-0005 item 4a |
 | Entry unreadable (unparseable or no access token) | "the stored credential is unreadable; connecting again"; runs §4.1; the entry is replaced | `0` / per §4.3 | [S-4] |
 | Entry with access token only (no refresh token or expiry) | Valid; validated without refresh, then as the rows above | as above | [AD ADR-0004 item 1] |
 | Validation cannot complete (network failure) | Network error; no authorization starts; entry unchanged | `1` | [S-7] |
@@ -103,6 +110,8 @@ RepOps runs validation (§4.4 steps 1–3) on the stored credential first [AD D-
 | Keychain write fails after authorization | "credential could not be saved"; credential discarded from memory, never shown; nothing stored | `1` | [AD ADR-0004 item 3]; message [S-6] |
 | Network failure: device-code request, a poll, or validation | "network error" naming the failed step. For a failed poll or validation the message adds: "if you already authorized RepOps on GitHub, connect again; no credential was saved". A failed poll **ends the flow**; it is not re-sent | `1` | [AR NFR-04]; [S-7] |
 | GitHub server error or unexpected response (5xx, `device_flow_disabled`, `incorrect_device_code`, unknown error code, malformed body, verification URL not under `https://github.com/`, a redirect) | States what failed; GitHub's text sanitized and without credentials | `1` | [AR NFR-02, NFR-04, NFR-08]; URL and redirect rules [S-16], [S-17] |
+| Rate limit (primary or secondary) on the device-code request, a poll, or `GET /user` (amended by D-043) | "rate limit reached" naming the step, with the reset time when GitHub provides it (for a secondary limit, the retry-after wait when provided); nothing stored. The flow ends: no waiting for the reset (D-020) and no re-send (D-033). For a poll or the validation, the message adds the S-7 hint "if you already authorized RepOps on GitHub, connect again; no credential was saved" | `1` | [AD D-043], BR-18, NFR-05 (RepOps could not complete the connect: class failure) |
+| `GET /user` returns 403 that is not a rate limit (e.g. SSO enforcement, "Resource not accessible") (amended by D-043) | "access restricted by GitHub", with GitHub's sanitized message; nothing stored; token discarded, never shown | `1` | [AD D-043], BR-18, D-037, ADR-0005 item 4a; NFR-05 |
 
 [AD D-033] RepOps does not automatically re-send failed requests. Polling at GitHub's interval is part of the flow, not a retry (ADR-0003 item 5).
 
@@ -118,14 +127,20 @@ Called by listing, visibility change and deletion (UC-02, UC-04, UC-05) before a
 | Entry unreadable (unparseable or no access token) | Fails before any repository request: "the stored credential is unreadable; connect again" | `1` | [AR FR-03]; message [S-4] |
 | Entry without refresh token or expiry | No refresh; step 3 validates; a 401 follows the `GET /user` 401 row | — | [AD ADR-0004 item 1] |
 | `GET /user` returns a login `L2` different from the entry key `L` (renamed login) | Continue as `L2`; the entry is re-keyed so exactly one RepOps entry remains | — | [S-15] |
+| Renamed login and the re-key write fails (amended by D-043) | The guard continues as `L2`; the credential is valid and unchanged, and only the stored login field stays stale. Applies **only** when that write carries no new token pair; if it also stores a refreshed pair, the row "refresh rotated the pair but the write fails" takes precedence | — | [AD D-043, plan A-1, QA scope note] |
 | Keychain unavailable, locked or access refused when reading | Fails before any repository request; message per §4.3 | `1` | [S-6] |
 | Token near expiry | Refresh; write the new pair **before** using it; continue. No output | — | [AD ADR-0003 item 6]; silent [S-9] |
 | Refresh rejected (refresh token expired or app revoked) | "credential was rejected", how to connect again; no repository request | `1` | [AR FR-02, FR-03] |
 | Refresh rotated the pair but the write fails | No repository request; "credential could not be saved"; asks to connect again; new pair discarded, never shown | `1` | [AD ADR-0003 item 6] |
 | Interrupt between the refresh response and the write | The write completes first (the old access token is already invalid); then RepOps stops with no repository request. **Exit code handed to UC-02/UC-03** (NFR-05 classifies interruptions only during execution; D-039's `1` for an interrupted first connect is the precedent) | see §12 | [S-8] |
 | Refresh request fails (network) while the access token is still valid | Continue with the current token | — | [AD ADR-0003 item 6] |
+| Refresh gets a 5xx, a malformed body, a redirect (3xx) or a rate limit (amended by D-043) | Treated like a network failure: continue with the current token; step 3 (`GET /user`) decides. If GitHub did rotate the pair, `GET /user` returns 401 and the 401 row applies ("credential was rejected"). Never applies to a **rejected** refresh (row above) | — | [AD D-043, plan A-2, QA scope note (rate limit)] |
 | `GET /user` returns 401 (token not near expiry: revoked app, token rotated by another process) | "credential was rejected", how to connect again; no repository request | `1` | [AR FR-03]; [S-2] |
 | `GET /user` fails (network, 5xx) | Network or GitHub error; no repository request | `1` | [AR NFR-04]; [S-2] |
+| `GET /user` hits a rate limit (primary or secondary) (amended by D-043) | "rate limit reached", with the reset time when GitHub provides it (for a secondary limit, the retry-after wait when provided); no repository request; no waiting (D-020), no re-send (D-033) | `1` | [AD D-043], BR-18, NFR-05 (could not start) |
+| `GET /user` returns 403 that is not a rate limit (amended by D-043) | "access restricted by GitHub", with GitHub's sanitized message; no repository request. `GET /user` is not repository-specific, so the refusal is global (ADR-0005 item 4a), with the same meaning UC-02+ inherit | `1` | [AD D-043], BR-18, D-037; NFR-05 (could not start) |
+
+[AD D-043, plan A-3] An interrupt that arrives after the refresh write has started: the write completes; then the "interrupt between the refresh response and the write" row applies (no repository request; exit code handed to UC-02/UC-03). Amended by D-043.
 
 ### 4.5 Permission check before a preview (FR-33)
 
@@ -141,6 +156,8 @@ Called by listing, visibility change and deletion (UC-02, UC-04, UC-05) before a
 3. RepOps checks that the authorizing login equals the connected login [S-10], and that `delete_repo` is now granted [S-19].
 4. [AR FR-04] The new credential **replaces** the stored one (all-or-nothing write). RepOps says the previous token is not revoked by RepOps: already-issued tokens stay valid until they expire or until the "RepOps" app is revoked at https://github.com/settings/applications.
 5. The capability reports "granted" to the caller; the deletion continues to its preview (UC-05).
+
+[AD D-043, plan A-3] An interrupt that arrives after the step-4 write has started: the write completes and the capability reports "granted" (amended by D-043). What the delete flow then does with the interrupt is UC-05's (#14). AC-57.
 
 | Situation | Behavior | Exit | Label |
 |---|---|---|---|
@@ -167,7 +184,7 @@ Per NFR-05 / ADR-0008:
 | Code | Cases in this UC |
 |---|---|
 | `0` success | Connected; already connected; reconnected (§4.2) [S-3]; logged out; not connected at logout [S-12] |
-| `1` failure | Every connect failure, including interruption at first connect [AD D-039]; guard failures; permission check failure; upgrade failures other than "cancelled"; logout failure. Interruption during the guard: handed to UC-02/UC-03 (§12) |
+| `1` failure | Every connect failure, including interruption at first connect [AD D-039] and, amended by D-043, "rate limit reached" and "access restricted by GitHub" at connect; guard failures (including those two, amended by D-043); permission check failure; upgrade failures other than "cancelled"; logout failure. Interruption during the guard: handed to UC-02/UC-03 (§12) |
 | `4` cancelled | Delete upgrade denied, abandoned, expired or interrupted [AD D-039] |
 | `2` usage error | Invalid invocation (CLI-level, P-1) |
 | `3` partial failure | Not applicable |
@@ -182,11 +199,11 @@ Per NFR-05 / ADR-0008:
 
 All messages in English [AR NFR-12]; each states what failed and, when known, what to do; never only a stack trace [AR NFR-04].
 
-**Message intents** (not final copy): connect permission text (§4.1 step 2); delete permission text (§4.6 step 1); "already connected as `L`" + how to switch; "now connected as `M` (was `L`)"; denied; code expired; credential rejected + how to connect; insufficient permission + how to connect; no keychain (component named); keychain refused access; credential could not be saved; unreadable stored credential; network error (step named, "if you already authorized…" for poll/validation); unexpected GitHub response; account mismatch + revoke notice for `M`; token-validity notice + link; logout "may still be stored" + manual removal; not connected.
+**Message intents** (not final copy): connect permission text (§4.1 step 2); delete permission text (§4.6 step 1); "already connected as `L`" + how to switch; "now connected as `M` (was `L`)"; denied; code expired; credential rejected + how to connect; insufficient permission + how to connect; no keychain (component named); keychain refused access; credential could not be saved; unreadable stored credential; network error (step named, "if you already authorized…" for poll/validation); unexpected GitHub response; account mismatch + revoke notice for `M`; token-validity notice + link; logout "may still be stored" + manual removal; not connected; amended by D-043: "rate limit reached" (step named at connect, reset time when provided, S-7 hint for poll/validation) and "access restricted by GitHub" (sanitized GitHub message), both reusing the BR-18 reason wording.
 
 ## 7. Acceptance Criteria
 
-Offline ACs use fakes for the GitHub gateway and the credential store (the fake store enumerates entries by service), a fake clock, and sentinel values for every secret. "Fake caller" stands in for list/visibility/delete (§1). ACs on an [S-n] apply only if the owner approves that Suggestion (README). Where only part of an AC depends on a Suggestion, that part is marked inline; the rest is mandatory. IDs AC-01..AC-31 keep their revision-1 numbers; AC-33..AC-46 were added in revision 2, AC-47..AC-50 in revision 3.
+Offline ACs use fakes for the GitHub gateway and the credential store (the fake store enumerates entries by service), a fake clock, and sentinel values for every secret. "Fake caller" stands in for list/visibility/delete (§1). ACs on an [S-n] apply only if the owner approves that Suggestion (README). Where only part of an AC depends on a Suggestion, that part is marked inline; the rest is mandatory. IDs AC-01..AC-31 keep their revision-1 numbers; AC-33..AC-46 were added in revision 2, AC-47..AC-50 in revision 3, AC-51..AC-57 by the D-043 amendment (listed under "Amended by D-043" below).
 
 **Connect**
 
@@ -227,6 +244,18 @@ Offline ACs use fakes for the GitHub gateway and the credential store (the fake 
 - **AC-40** [S-6] (NFR-04; offline) Given the keychain is locked or refuses access (including a cancelled unlock prompt), when the user connects, then the output says the system keychain refused access, nothing is stored, exit `1`; when the guard runs instead, it fails before any repository request, exit `1`.
 - **AC-45** (FR-03; offline) Given the keychain is unavailable when the guard reads, then it fails before any repository request, exit `1`. [S-6] The message is the §4.3 "no OS keychain" message.
 
+**Amended by D-043 (rate limit, 403, A-1..A-3)**
+
+The fake gateway returns the typed rate-limit result (primary with a reset time, secondary with a retry-after wait) and a non-rate-limit 403 with a message; the fake store can fail a write or cancel the run's context inside the write. All offline.
+
+- **AC-51** (D-043, BR-18, NFR-05, D-020, D-033; offline) Given no entry and, separately, a rate limit on the device-code request, on a poll and on `GET /user` (each run once with a reset time and once without), when the user connects, then each run says "rate limit reached" and names the step; the reset time (or retry-after wait) is shown when the fake provides it and no time is shown otherwise; the gateway records no request after the rate-limited one; the poll and validation runs include the hint "if you already authorized RepOps on GitHub, connect again; no credential was saved"; the store is empty; no sentinel appears; exit `1`. Given instead an entry for `L` whose validation `GET /user` is rate-limited, then the same message appears, no device-code request is sent, the entry is unchanged, exit `1`.
+- **AC-52** (D-043, BR-18, FR-03, NFR-05; offline, fake caller) Given an entry whose `GET /user` is rate-limited, when the guard runs, then no repository request is sent, the output says "rate limit reached" with the reset time when provided, no further `GET /user` is sent, exit `1`.
+- **AC-53** (D-043, BR-18, D-037, NFR-08; offline) Given authorization succeeds and `GET /user` returns a 403 that is not a rate limit, with a message containing ANSI escapes and a sentinel, when the user connects, then the output says "access restricted by GitHub" with the sanitized message and no sentinel, the store is empty, exit `1`. Given instead an entry for `L` whose validation gets that 403, then the same message appears, no device-code request is sent, the entry is unchanged, exit `1`.
+- **AC-54** (D-043, BR-18, D-037, FR-03; offline, fake caller) Given an entry whose `GET /user` returns a 403 that is not a rate limit, when the guard runs, then no repository request is sent, the output says "access restricted by GitHub" with GitHub's sanitized message, exit `1`.
+- **AC-55** (D-043, plan A-1, S-15; offline) Given an entry for `L` with a token not near expiry, `GET /user` reporting `L2`, and a fake store whose re-key write fails, when the fake caller invokes the guard, then the caller proceeds as `L2` and the store still holds exactly one RepOps entry with the unchanged credential; when the user connects instead, then the output says "already connected as `L2`", exit `0`, the entry is unchanged. Whenever the failing write also carries a refreshed pair, the outcome follows AC-15 instead (no repository request, exit `1`).
+- **AC-56** (D-043, plan A-2, ADR-0003 item 6; offline, fake caller) Given an access token near expiry and, separately, a refresh answered with a 5xx, a malformed body, a 307 redirect and a rate limit, when the guard runs, then the store is unchanged, `GET /user` is sent with the current token and the caller proceeds when it returns 200; when `GET /user` returns 401 instead, the outcome follows AC-36 ("credential was rejected", no repository request, exit `1`). A rejected refresh still follows AC-14.
+- **AC-57** (D-043, plan A-3, D-039; offline) Given authorization succeeds and the fake store cancels the run's context inside the write, when the user connects, then the store holds the complete new credential, the output says "connected as `L`", exit `0`. Given the same during the delete upgrade (§4.6 step 4), then the store holds the new credential and the caller receives "granted".
+
 **Permission check and delete upgrade (capability level, fake caller)**
 
 - **AC-17** (FR-33; offline) Given scopes `repo` only, when the fake visibility caller runs the pre-preview check, then it passes and no delete-permission request or text appears.
@@ -263,7 +292,8 @@ Offline ACs use fakes for the GitHub gateway and the credential store (the fake 
 - The user revokes the app on GitHub while connected: the next guard fails per AC-36 (or AC-14 near expiry); connect then works per AC-11.
 - The user edits permissions on GitHub after connecting: detected at validation (AC-18).
 - The user deletes the entry outside RepOps: behaves as not connected (AC-12).
-- The user renames their GitHub login: AC-39.
+- The user renames their GitHub login: AC-39; if the re-key write fails, AC-55 (amended by D-043).
+- [AD D-043, plan A-2, QA scope note] A refresh answered with a malformed body or a redirect may hide a real rotation on GitHub. RepOps continues with the current token, and the refresh token it keeps may be dead; a later run then gets "credential was rejected" and the user must connect again (AC-56). Same outcome as the concurrency case above. Amended by D-043.
 
 ## 9. Security Notes
 
@@ -282,6 +312,7 @@ Offline ACs use fakes for the GitHub gateway and the credential store (the fake 
 - [S-2] The guard adds one `GET /user` request per run.
 - [S-8] RepOps writes each entry in one call; whether that call is atomic is up to the OS keychain and the library (ADR-0004).
 - [AD ADR-0004 item 1] An entry without refresh token and expiry is never refreshed; when GitHub rejects it, the user must connect again (AC-47).
+- [AD D-043, QA-V17] RepOps honors the `HTTPS_PROXY` / `NO_PROXY` environment variables (standard behavior, like git and gh), so its GitHub traffic goes through a configured proxy. TLS certificate verification of github.com is unchanged (the proxy only tunnels the connection), and only the allowlisted GitHub endpoints are requested. To be documented for users. Amended by D-043.
 - [AD D-025] Keychain behavior validated only on Windows; macOS/Linux depend on CI, which does not exist yet and needs separate owner authorization (AC-31). Linux needs a Secret Service (prerequisite).
 
 ## 11. Suggestions for Approval

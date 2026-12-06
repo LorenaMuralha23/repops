@@ -326,3 +326,51 @@ func TestOversizedBodyIsUnexpected(t *testing.T) {
 		t.Fatalf("error = %v, want UnexpectedError about the size", err)
 	}
 }
+
+// QA-V14: the body limit stops reading early; an endless body cannot exhaust
+// memory or run until the timeout.
+func TestEndlessBodyIsCutEarly(t *testing.T) {
+	_, c := newStub(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-OAuth-Scopes", "repo")
+		w.WriteHeader(200)
+		chunk := []byte(strings.Repeat("a", 32*1024))
+		for {
+			if _, err := w.Write(chunk); err != nil {
+				return
+			}
+			select {
+			case <-r.Context().Done():
+				return
+			default:
+			}
+		}
+	})
+	start := time.Now()
+	_, err := c.GetUser(context.Background(), ports.NewSecret("x"))
+	var u *ports.UnexpectedError
+	if !errors.As(err, &u) || !strings.Contains(u.Detail.String(), "too large") {
+		t.Fatalf("error = %v, want UnexpectedError about the size", err)
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("took %v: the body was not cut at the limit", elapsed)
+	}
+}
+
+// QA-V16: a request outside the allowlist, made through Client, fails as an
+// unexpected response and never reaches the network.
+func TestClientRequestOutsideAllowlist(t *testing.T) {
+	s, c := newStub(t, fixed(200, userJSON, "X-OAuth-Scopes", "repo"))
+	c.apiBase = s.api.URL + "/elsewhere" // GET /elsewhere/user is not allowlisted
+	_, err := c.GetUser(context.Background(), ports.NewSecret("x"))
+	var u *ports.UnexpectedError
+	if !errors.As(err, &u) || !strings.Contains(u.Detail.String(), "allowlist") {
+		t.Fatalf("error = %v, want UnexpectedError naming the allowlist", err)
+	}
+	var n *ports.NetworkError
+	if errors.As(err, &n) {
+		t.Fatal("an allowlist refusal was reported as a network error")
+	}
+	if got := len(s.requests()); got != 0 {
+		t.Fatalf("requests reaching the stub = %d, want 0", got)
+	}
+}

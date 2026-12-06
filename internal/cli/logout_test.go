@@ -169,6 +169,19 @@ func TestLogoutRawErrorShowsOnlyTheGenericReason(t *testing.T) { // AC-27, AC-29
 	}
 }
 
-// AC-28 is structural in this slice: Deps holds no network client, and
-// auth.Logout takes only the credential store. Revisited when the GitHub
-// gateway joins Deps (slice 4).
+// AC-28 / S-13: logout makes no network request, so it works offline.
+func TestLogoutNeverUsesTheNetwork(t *testing.T) {
+	store := testfakes.NewStore()
+	store.Put(testfakes.StoreAccount, sentinelCredential("L"))
+	gw := &testfakes.Gateway{OnCall: func(context.Context, string) error {
+		t.Error("logout sent a GitHub request")
+		return nil
+	}}
+	var out, errOut bytes.Buffer
+	if code := Run(context.Background(), []string{"logout"}, &out, &errOut, Deps{Store: store, Gateway: gw, GOOS: "linux"}); code != ExitSuccess {
+		t.Fatalf("exit = %d", code)
+	}
+	if len(gw.Calls) != 0 {
+		t.Fatalf("requests = %d, want 0", len(gw.Calls))
+	}
+}

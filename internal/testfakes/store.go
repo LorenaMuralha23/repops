@@ -26,6 +26,11 @@ type Store struct {
 	SaveErr   error
 	DeleteErr error
 
+	// OnSave, if set, runs inside Save after the call started and before the
+	// value is stored (or SaveErr returned), e.g. to cancel the run's context
+	// mid-write (AC-57).
+	OnSave func()
+
 	LoadCalls, SaveCalls, DeleteAllCalls int
 }
 
@@ -62,6 +67,9 @@ func (s *Store) Load() (ports.Credential, error) {
 
 func (s *Store) Save(c ports.Credential) error {
 	s.SaveCalls++
+	if s.OnSave != nil {
+		s.OnSave()
+	}
 	if s.SaveErr != nil {
 		return s.SaveErr
 	}

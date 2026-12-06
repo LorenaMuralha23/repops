@@ -37,7 +37,8 @@ type GitHubGateway interface {
 
 // DeviceCode is a started device flow. The user code and the verification
 // URL are not secrets and must be shown (spec §6); they come sanitized, and
-// the URL is guaranteed to start with "https://github.com/" (S-17).
+// the URL is an https URL on host github.com that starts with
+// "https://github.com/" and holds no space or control rune (S-17, QA-V13).
 type DeviceCode struct {
 	DeviceCode      Secret
 	UserCode        text.SafeText

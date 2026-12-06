@@ -20,7 +20,7 @@ func runCLI(t *testing.T, cmds []command, args ...string) (code int, stdout, std
 
 // testDeps wires the commands to an empty in-memory store, never the real keychain.
 func testDeps() Deps {
-	return Deps{Store: testfakes.NewStore(), GOOS: "windows"}
+	return Deps{Store: testfakes.NewStore(), Gateway: &testfakes.Gateway{}, GOOS: "windows"}
 }
 
 func TestHelpExitsZeroOnStdout(t *testing.T) {
@@ -182,26 +182,18 @@ func TestHelpHelpFlagShowsTopLevelHelp(t *testing.T) {
 	}
 }
 
-// Until slices 4-5 land, login must fail visibly, never report success.
-func TestNotImplementedCommandsFailWithoutFakingSuccess(t *testing.T) {
-	for _, name := range []string{"login"} {
-		t.Run(name, func(t *testing.T) {
-			code, stdout, stderr := runCLI(t, defaultCommands(testDeps()), name)
-			if code != ExitFailure {
-				t.Fatalf("exit = %d, want %d", code, ExitFailure)
-			}
-			if stdout != "" {
-				t.Fatalf("unexpected stdout: %q", stdout)
-			}
-			if !strings.Contains(stderr, "not implemented yet") {
-				t.Errorf("stderr does not say the command is not implemented:\n%s", stderr)
-			}
-			for _, forbidden := range []string{"connected as", "logged out", "removed"} {
-				if strings.Contains(strings.ToLower(stderr), forbidden) {
-					t.Errorf("stderr suggests success (%q):\n%s", forbidden, stderr)
-				}
-			}
-		})
+// An error outside the closed set (here the fake's ErrUnscripted) is never
+// printed raw and never reported as success.
+func TestLoginUnknownErrorIsGeneric(t *testing.T) {
+	code, stdout, stderr := runCLI(t, defaultCommands(testDeps()), "login")
+	if code != ExitFailure {
+		t.Fatalf("exit = %d, want %d", code, ExitFailure)
+	}
+	if strings.Contains(stdout, "Connected") || strings.Contains(stderr, "scripted") {
+		t.Fatalf("stdout %q / stderr %q", stdout, stderr)
+	}
+	if !strings.Contains(stderr, "an unexpected error occurred. Nothing was saved.") {
+		t.Errorf("stderr lacks the generic message: %q", stderr)
 	}
 }
 

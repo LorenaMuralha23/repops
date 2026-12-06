@@ -61,6 +61,14 @@ func TestDeviceCodeClassification(t *testing.T) { // P-5 rows "Device code", AC-
 		{"URL on a look-alike host", 200, `{` + ok + `,"verification_uri":"https://github.com.evil.example/x"}`, want{unexpected: 200, detail: "verification URL"}},
 		{"URL with userinfo trick", 200, `{` + ok + `,"verification_uri":"https://github.com@evil.example/"}`, want{unexpected: 200, detail: "verification URL"}},
 		{"URL without path slash", 200, `{` + ok + `,"verification_uri":"https://github.com"}`, want{unexpected: 200, detail: "verification URL"}},
+		// QA-V13: strict parse, not only a prefix.
+		{"URL with an embedded newline", 200, `{` + ok + `,"verification_uri":` + jsonString("https://github.com/login/device\nhttps://evil.example/") + `}`, want{unexpected: 200, detail: "verification URL"}},
+		{"URL with ESC", 200, `{` + ok + `,"verification_uri":` + jsonString("https://github.com/login/device\x1b[2K") + `}`, want{unexpected: 200, detail: "verification URL"}},
+		{"URL with a trailing space", 200, `{` + ok + `,"verification_uri":"https://github.com/login/device "}`, want{unexpected: 200, detail: "verification URL"}},
+		{"URL with an inner space", 200, `{` + ok + `,"verification_uri":"https://github.com/login/device https://evil.example/"}`, want{unexpected: 200, detail: "verification URL"}},
+		{"URL with a backslash", 200, `{` + ok + `,"verification_uri":` + jsonString("https://github.com/\\evil.example") + `}`, want{unexpected: 200, detail: "verification URL"}},
+		{"URL with bidi override", 200, `{` + ok + `,"verification_uri":` + jsonString("https://github.com/login/\U0000202Edevice") + `}`, want{unexpected: 200, detail: "verification URL"}},
+		{"URL with a percent-encoded host trick", 200, `{` + ok + `,"verification_uri":"https://github.com/%zz"}`, want{unexpected: 200, detail: "verification URL"}},
 		{"missing user code", 200, `{"device_code":"dc","verification_uri":"https://github.com/login/device","expires_in":900,"interval":5}`, want{unexpected: 200, detail: "incomplete"}},
 		{"missing interval", 200, `{"device_code":"dc","user_code":"AB","verification_uri":"https://github.com/login/device","expires_in":900}`, want{unexpected: 200, detail: "incomplete"}},
 		{"zero expiry", 200, `{"device_code":"dc","user_code":"AB","verification_uri":"https://github.com/login/device","expires_in":0,"interval":5}`, want{unexpected: 200, detail: "incomplete"}},
@@ -218,5 +226,16 @@ func TestDetailRedactsUnknownGitHubTokens(t *testing.T) { // defense in depth fo
 	}
 	if !strings.HasPrefix(got, "echo "+ports.Redacted) || !strings.HasSuffix(got, " end") {
 		t.Errorf("detail = %q", got)
+	}
+}
+
+func TestVerificationURLAccepted(t *testing.T) { // QA-V13: what GitHub really sends still passes
+	for _, u := range []string{"https://github.com/login/device", "https://github.com/login/device?x=1"} {
+		body := `{"device_code":"dc","user_code":"AB","verification_uri":"` + u + `","expires_in":900,"interval":5}`
+		_, c := newStub(t, fixed(200, body))
+		dc, err := c.RequestDeviceCode(context.Background(), []string{"repo"})
+		if err != nil || dc.VerificationURI.String() != u {
+			t.Errorf("%s: URL %q, err %v", u, dc.VerificationURI, err)
+		}
 	}
 }
