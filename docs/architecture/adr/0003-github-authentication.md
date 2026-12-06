@@ -1,6 +1,6 @@
 # ADR-0003: GitHub Authentication: OAuth App Device Flow with Incremental Classic Scopes
 
-- **Status:** Accepted (D-022), 2026-12-05. **Token expiry and refresh handling (Decision items 6–7): Proposed, pending PoC-2.**
+- **Status:** Accepted (D-022), 2026-12-05. Token expiry and refresh handling (Decision items 6–7): **Accepted (D-028)** — expiring tokens with refresh without a client secret; fallback (opting out of expiry) not needed. See "PoC-2 Outcome" below.
 - **Issue:** [#8](https://github.com/LorenaMuralha23/repops/issues/8)
 
 ## Context
@@ -35,6 +35,29 @@ Listing and visibility changes must work without the delete permission. The dele
 | GitHub App user tokens | Same permission coupling, plus an installation step |
 | Reusing the `gh` CLI token | Couples RepOps to another tool's credentials (CLAUDE.md keeps development credentials separate) |
 | Session-only token for delete | Contradicts FR-33's "only the first time" (QA-A10) |
+
+## PoC-2 Outcome (2026-12-05)
+
+Evidence: [PoC-2 results](../poc-plan.md#poc-2-results-phase-b). The run used the real RepOps OAuth App, the machine account and Windows.
+
+| Finding | Status |
+|---|---|
+| Device flow with `repo`, then `repo delete_repo`; `X-OAuth-Scopes` reads `[repo]` before and `[delete_repo, repo]` after (items 2–4) | Validated |
+| The app issues **expiring tokens**: the token response has `expires_in`, `refresh_token` and `refresh_token_expires_in` | Validated (presence only; values not printed) |
+| The refresh-token grant works **without a client secret** (`client_id`, `grant_type=refresh_token`, `refresh_token` → HTTP 200 with a new pair) | Validated |
+| A refresh **rotates both tokens** and **invalidates the previous access token** (`GET /user` 401 right after) | Validated |
+| After the scope upgrade, the previous `repo` token **stays valid** (`GET /user` 200, scopes `[repo]`). It cannot be revoked by RepOps (item 3) | Validated. Lasting until expiry (~8 h) is inferred from GitHub's documented lifetime |
+| Denied/expired outcomes (item 5) | Offline tests only. GitHub's device page showed the owner no cancel option after entering the code, so abandonment and code expiry are the realistic live paths |
+
+**Recommendation (Recommended, pending owner approval):**
+
+1. Accept **item 6** as written. The expiring-token model with refresh is viable without a client secret. The QA-A17 point (check expiry once after confirmation and before the first change) is compatible with it.
+2. Item 7's fallback is **not needed**. Do not opt out of "Expire user access tokens"; the 2027-01-05 registration deadline no longer matters for RepOps.
+3. Because rotation invalidates the old access token, item 6's "write the new pair before use" is mandatory. Two RepOps processes refreshing at once could invalidate each other's pair. The MVP is single-process interactive, so this is documented as a known limitation rather than handled with locking (Suggestion).
+4. **For the PO (product text, not changed here):** after the delete upgrade, the old `repo` token stays usable on GitHub until it expires (about 8 h), and its refresh token is discarded locally. This makes no local difference, but:
+   - the FR-04/FR-33 upgrade notice should not suggest that the old permission ends immediately;
+   - the FR-32 logout notice should say that tokens already issued stay valid until they expire or the user revokes "RepOps" at the settings link. Revoking the app authorization there revokes all its tokens.
+   - The ADR-0003 item 5 wording "denied" should cover "abandoned or expired", since an explicit denial may not be offered on GitHub's page.
 
 ## Consequences
 

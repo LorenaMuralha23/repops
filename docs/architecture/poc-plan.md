@@ -1,6 +1,6 @@
 # Proof-of-Concept Plan (MVP)
 
-> **Status:** Prerequisites answered in D-025. PoC-1 executed on Windows ([results](#poc-1-results)); PoC-2..PoC-4 not started. Issue [#8](https://github.com/LorenaMuralha23/repops/issues/8). Context: [ADRs](adr/), [test strategy](test-strategy.md).
+> **Status:** Prerequisites answered in D-025. PoC-1 executed on Windows ([results](#poc-1-results)); PoC-2 executed on Windows, offline and against real GitHub with the machine account ([phase A](#poc-2-status-phase-a), [phase B results](#poc-2-results-phase-b)); ADR outcomes pending owner approval; PoC-3..PoC-4 not started. Issue [#8](https://github.com/LorenaMuralha23/repops/issues/8). Context: [ADRs](adr/), [test strategy](test-strategy.md).
 > PoCs are throwaway code. They produce evidence for the ADRs marked *Proposed* and are never merged as production code.
 
 ## Which PoCs Are Still Needed (Go Chosen)
@@ -142,6 +142,49 @@ Other findings:
   - Denial at login → failure; denial during the upgrade → cancelled (QA-A11).
   - Missing keychain (simulated) → clear error, nothing written.
 - **Effort:** 1 day. **Prerequisites:** P-1, P-2, P-3, P-4, P-5.
+
+### PoC-2 status (phase A)
+
+- **Implemented, tested offline only (2026-12-05).** Spike in [`spikes/poc2-auth-keyring/`](../../spikes/poc2-auth-keyring/README.md) (throwaway). Subcommands `login`, `whoami`, `upgrade`, `refresh`, `expiry`, `leakcheck`, `logout`. Dependency: `zalando/go-keyring` v0.2.8 (indirect: `danieljoos/wincred` v1.2.3, `godbus/dbus/v5` v5.2.2, `golang.org/x/sys` v0.27.0).
+- Account guard (D-026, QA-A22): `GET /user` must return `yeahOkLu23` right after each device flow and before any other step of every token-using command; otherwise the token is discarded (memory and keyring) and the command exits 1. Network allowlist in the transport: only the two `github.com/login/*` POST endpoints and `GET api.github.com`; redirects not followed; no client secret.
+- Evidence: `go test -count=1 ./...` → `ok` (27 tests, 15 subtests, 0 failures) and `go vet ./...` clean, with Go 1.27.4 on Windows. Covered against an `httptest` fake: pending, `slow_down` (with and without `interval`), `expired_token`, `access_denied`, local timeout, guard rejection (wrong login → keyring entry deleted, nothing saved), scope parsing, refresh success and failure (HTTP 200/400/401 error bodies), upgrade denial → exit 4 with the previous token kept, keyring unavailable → fail closed, sanitized server text, no secret, secret fragment or token-shaped string in captured stdout/stderr. Real Windows Credential Manager round trip with a test-only service name, cleaned up (encoded entry 330 bytes, below the 2,560-byte limit).
+- Source-verified: on Windows, `go-keyring` uses WinCred syscalls with no child process (QA-A12a).
+- **Not yet verified (phase B, owner run against real GitHub):** whether refresh works without a client secret (ADR-0003 items 6–7), whether real tokens carry `expires_in`/`refresh_token`, real `X-OAuth-Scopes` before and after the upgrade, old-token validity after the upgrade (QA-A10), and the denial paths on github.com. ADR statuses are unchanged until then. Steps are in the spike README.
+
+### PoC-2 results (phase B)
+
+Run by the owner on 2026-12-05, on Windows, with the spike binary, the RepOps OAuth App (no client secret) and the machine account `yeahOkLu23` only (D-026). Source: the owner's output log and notes, relayed in Issue #8. Read-only API calls only (`GET /user`).
+
+**Observed live**
+
+| Step | Result |
+|---|---|
+| `login` (approved) | `Login: yeahOkLu23 (account guard passed)`, `Granted scopes (X-OAuth-Scopes): [repo]`, `delete_repo granted: no`, exit 0. Before it, one attempt was abandoned (Ctrl+C, code left to expire). That attempt stored nothing |
+| `expiry` | `token_type: bearer`, `Granted scope in token response: repo`, `expires_in: present`, `refresh_token: present`, `refresh_token_expires_in: present`. Lifetime values are deliberately not printed |
+| `refresh` | Grant with `client_id` only, **no client secret** → `HTTP status: 200`, fields `[access_token, expires_in, refresh_token, refresh_token_expires_in, scope, token_type]`, `SUCCEEDED`, account guard passed, new refresh token differs from the previous one, **previous access token: `GET /user` 401** |
+| `whoami` | `yeahOkLu23`, `[repo]` |
+| `upgrade` (approved) | Before `[repo]`; requested `repo delete_repo`; after `[delete_repo, repo]`, guard passed; the new token response also has `expires_in`/`refresh_token`/`refresh_token_expires_in`; **previous `repo` token: `GET /user` 200, scopes `[repo]`** (still valid, discarded locally) |
+| `whoami` | `[delete_repo, repo]`, `delete_repo granted: yes` |
+| `cmdkey /list` while logged in | `LegacyGeneric:target=repops-poc2:yeahOkLu23` (no secret shown) |
+| `leakcheck` (log, build folder, spike folder) | `scanned 15 file(s); stored-token or token-shaped matches: 0` |
+| `logout` | Keyring entry deleted, revocation link and "not revoked" notice shown, exit 0 |
+| `whoami` after logout | `Not logged in: no stored credential. Run "login" first.`, exit 1 |
+| `cmdkey /list` after logout | No entry |
+
+**Exit-criteria verdicts**
+
+| Criterion | Verdict |
+|---|---|
+| Token never in stdout/stderr, logs or files the PoC creates | **Met (live):** `leakcheck` found 0 matches for the stored tokens and for any GitHub-token-shaped string. Earlier tokens are covered only by the token-shape pattern, because they were no longer stored |
+| Token never on a process command line (QA-A12a) | **Met on Windows, source-verified:** WinCred syscalls, no child process. Not observed at runtime. macOS not tested (D-025) |
+| Scope detection before and after the upgrade | **Met (live)** |
+| Refresh outcome recorded | **Met (live): refresh works without a client secret.** It rotates both tokens and invalidates the previous access token |
+| Old-token validity recorded (QA-A10) | **Met (live):** the pre-upgrade `repo` token stays valid after the upgrade. By GitHub's documented 8 h lifetime it lasts until it expires (inferred; the lifetime was not printed) |
+| Denial at login → failure; denial during the upgrade → cancelled (QA-A11) | **Not tested live. Covered by offline tests only.** The owner found no cancel option on GitHub's device authorization page after entering the code. Abandoning a code (Ctrl+C, code expiry) is the realistic live path, and it stored nothing |
+| Missing keychain (simulated) → clear error, nothing written | **Met (offline, simulated)**, as the criterion specifies |
+| Keychain store/read/delete on Windows | **Met (live):** entry present while logged in, absent after logout |
+
+Not covered: macOS/Linux (later, via CI); the exact `expires_in` / `refresh_token_expires_in` values; parallel refreshes from two processes. ADR outcomes are proposed in [ADR-0003](adr/0003-github-authentication.md#poc-2-outcome-2026-12-05) and [ADR-0004](adr/0004-credential-storage.md#poc-2-outcome-2026-12-05), pending owner approval.
 
 ## PoC-3: Local Copy
 
