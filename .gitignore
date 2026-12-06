@@ -23,6 +23,17 @@ target/
 hs_err_pid*
 replay_pid*
 
+# --- Go (never commit binaries or test output) ---
+/repops
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+/dist/
+
 # --- IDEs ---
 .idea/
 *.iml

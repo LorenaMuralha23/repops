@@ -1,6 +1,6 @@
 # ADR-0002: Architecture Style: Lightweight Ports-and-Adapters, Single Module
 
-- **Status:** Accepted (D-022), 2026-12-05
+- **Status:** Accepted (D-022), 2026-12-05. Item 1 amended by D-041 (2026-12-06): package `internal/core/auth`
 - **Issue:** [#8](https://github.com/LorenaMuralha23/repops/issues/8)
 
 ## Context
@@ -20,12 +20,14 @@ Business rules must not depend on the CLI, and abstractions for features that do
    internal/core/exec/    ConfirmedSet, BatchExecutor, Revalidator, Outcome, StopReason, report
    internal/core/status/  exit-status classifier (NFR-05)
    internal/core/text/    SafeText + sanitizer (NFR-08), reserved file names (FR-26)
+   internal/core/auth/    connect, guard, permission check, delete upgrade, logout (UC-01; D-041)
    internal/core/ports/   GitHubGateway, LocalCopier, CredentialStore + typed errors
    internal/adapters/github/   HTTP adapter (ADR-0005)
    internal/adapters/gitcopy/  system git adapter (ADR-0006)
    internal/adapters/keychain/ OS keychain adapter (ADR-0004)
    ```
 
+   *Amendment (D-041):* `internal/core/auth` holds the UC-01 use cases. They are business rules reused by UC-02, UC-04 and UC-05 (guard, permission check, upgrade), so they live in `core`, not in `cli` ([UC-01 plan](../plans/uc-01-implementation-plan.md)).
 2. **Exactly three ports.** Each has a production adapter and a test fake that are both used today. `core` imports no adapter, no `cli` and no terminal library.
 3. **`ConfirmedSet`** is immutable. It can only be built from a `Preview` plus a successful `Confirmation`, and it holds snapshots keyed by stable ID. The executor never re-resolves names (BR-17).
 4. **Revalidation is tri-state** (`match` / `mismatch` / `error`); only `match` proceeds (QA-A03; details in ADR-0005 and ADR-0006).
