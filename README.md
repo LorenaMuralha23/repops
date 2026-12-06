@@ -32,9 +32,9 @@ RepOps is also an experiment in **Spec-Driven Development with a team of AI agen
 
 ## Development
 
-> **Status: in development.** The first feature, connecting a GitHub account ([#9](https://github.com/LorenaMuralha23/repops/issues/9)), is being built in slices. `repops login` and `repops logout` exist but are **not implemented yet**: they exit with code `1` and do nothing.
+> **Status: in development.** The first feature, connecting a GitHub account ([#9](https://github.com/LorenaMuralha23/repops/issues/9)), is being built in slices. `repops logout` works: it removes the stored GitHub credential from the system keychain, offline. `repops login` is **not implemented yet**: it exits with code `1` and does nothing.
 
-Requirements: Go 1.27.4 or later ([ADR-0001](docs/architecture/adr/0001-language-and-runtime.md)). There are no third-party dependencies yet.
+Requirements: Go 1.27.4 or later ([ADR-0001](docs/architecture/adr/0001-language-and-runtime.md)). The only third-party dependency is [`zalando/go-keyring`](https://github.com/zalando/go-keyring) ([ADR-0004](docs/architecture/adr/0004-credential-storage.md), D-041). On Linux, RepOps needs a Secret Service (GNOME Keyring or KWallet); it never stores credentials in files.
 
 From the repository root:
 
@@ -44,6 +44,14 @@ go test ./...                          # run the tests
 go vet ./...                           # static checks
 gofmt -l .                             # list unformatted files (should print nothing)
 ```
+
+The real OS keychain is tested only on request, with a temporary `repops-test-*` entry that the test removes (validated on Windows; macOS and Linux need CI):
+
+```sh
+go test -tags keychain ./internal/adapters/keychain/
+```
+
+The credential is stored as one keychain entry: service `repops`, account `github.com` (on Windows, the generic credential `repops:github.com`).
 
 Exit codes: `0` success, `1` failure, `2` usage error, `3` partial failure, `4` cancelled ([ADR-0008](docs/architecture/adr/0008-exit-status-codes.md)).
 

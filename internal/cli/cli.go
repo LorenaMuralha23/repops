@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/LorenaMuralha23/repops/internal/core/ports"
 )
 
 // command is one subcommand. run receives already-validated arguments; the
@@ -28,10 +30,17 @@ type command struct {
 const crashMessage = "repops: internal error: RepOps stopped unexpectedly. " +
 	"Please report this at https://github.com/LorenaMuralha23/repops/issues"
 
+// Deps are the adapters the commands use. cmd/repops wires the real ones
+// (ADR-0002); tests pass fakes.
+type Deps struct {
+	Store ports.CredentialStore
+	GOOS  string // selects OS-specific instructions (e.g. manual credential removal)
+}
+
 // Run executes RepOps with the given arguments (without the program name) and
 // returns the exit status code. It never calls os.Exit.
-func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	return run(ctx, args, stdout, stderr, defaultCommands())
+func Run(ctx context.Context, args []string, stdout, stderr io.Writer, deps Deps) int {
+	return run(ctx, args, stdout, stderr, defaultCommands(deps))
 }
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer, cmds []command) (code int) {
@@ -91,6 +100,11 @@ func runHelp(topics []string, stdout, stderr io.Writer, cmds []command) int {
 		writeTopHelp(stdout, cmds)
 		return ExitSuccess
 	case 1:
+		// QA-V04: "help -h" asks for help about help; show the top-level help.
+		if isHelpFlag(topics[0]) {
+			writeTopHelp(stdout, cmds)
+			return ExitSuccess
+		}
 		cmd := find(cmds, topics[0])
 		if cmd == nil {
 			return usageError(stderr, cmds, nil, "unknown command "+quote(topics[0]))

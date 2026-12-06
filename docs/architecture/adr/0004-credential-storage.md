@@ -36,7 +36,7 @@ Evidence: [PoC-2 results](../poc-plan.md#poc-2-results-phase-b). Spike version: 
 | Fail closed when the keychain is missing | Validated offline (simulated store failure) |
 | macOS (`security -i`) and Linux (Secret Service) | Not tested (D-025: Windows only; later via CI) |
 
-**Recommendation (Recommended, pending owner approval):** accept item 2, with `go-keyring` as the keychain library. On Windows the target name is `<service>:<account>`, so the product entry appears as `repops:github.com` (D-041; originally `repops:<login>`). macOS/Linux behavior stays an open check for CI.
+**Recommendation (Accepted — D-028, D-041):** accept item 2, with `go-keyring` as the keychain library. On Windows the target name is `<service>:<account>`, so the product entry appears as `repops:github.com` (D-041; originally `repops:<login>`). macOS/Linux behavior stays an open check for CI.
 
 ## Consequences
 

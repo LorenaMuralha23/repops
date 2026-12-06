@@ -6,6 +6,8 @@ import (
 	"io"
 	"strings"
 	"testing"
+
+	"github.com/LorenaMuralha23/repops/internal/testfakes"
 )
 
 // runCLI runs the dispatcher with the given command table and captures both streams.
@@ -14,6 +16,11 @@ func runCLI(t *testing.T, cmds []command, args ...string) (code int, stdout, std
 	var out, errOut bytes.Buffer
 	code = run(context.Background(), args, &out, &errOut, cmds)
 	return code, out.String(), errOut.String()
+}
+
+// testDeps wires the commands to an empty in-memory store, never the real keychain.
+func testDeps() Deps {
+	return Deps{Store: testfakes.NewStore(), GOOS: "windows"}
 }
 
 func TestHelpExitsZeroOnStdout(t *testing.T) {
@@ -29,7 +36,7 @@ func TestHelpExitsZeroOnStdout(t *testing.T) {
 	}
 	for _, args := range cases {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
-			code, stdout, stderr := runCLI(t, defaultCommands(), args...)
+			code, stdout, stderr := runCLI(t, defaultCommands(testDeps()), args...)
 			if code != ExitSuccess {
 				t.Fatalf("exit = %d, want %d", code, ExitSuccess)
 			}
@@ -44,7 +51,7 @@ func TestHelpExitsZeroOnStdout(t *testing.T) {
 }
 
 func TestTopLevelHelpListsCommands(t *testing.T) {
-	_, stdout, _ := runCLI(t, defaultCommands(), "help")
+	_, stdout, _ := runCLI(t, defaultCommands(testDeps()), "help")
 	for _, want := range []string{"Usage:", "repops <command>", "login", "logout", "help", `repops help <command>`} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("top-level help does not contain %q:\n%s", want, stdout)
@@ -53,13 +60,13 @@ func TestTopLevelHelpListsCommands(t *testing.T) {
 }
 
 func TestCommandHelpDescribesCommand(t *testing.T) {
-	_, login, _ := runCLI(t, defaultCommands(), "help", "login")
+	_, login, _ := runCLI(t, defaultCommands(testDeps()), "help", "login")
 	for _, want := range []string{"repops login", "repo", "keychain"} {
 		if !strings.Contains(login, want) {
 			t.Errorf("login help does not contain %q:\n%s", want, login)
 		}
 	}
-	_, logout, _ := runCLI(t, defaultCommands(), "help", "logout")
+	_, logout, _ := runCLI(t, defaultCommands(testDeps()), "help", "logout")
 	for _, want := range []string{"repops logout", "https://github.com/settings/applications"} {
 		if !strings.Contains(logout, want) {
 			t.Errorf("logout help does not contain %q:\n%s", want, logout)
@@ -83,7 +90,7 @@ func TestUsageErrorsExitTwoOnStderr(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			code, stdout, stderr := runCLI(t, defaultCommands(), tc.args...)
+			code, stdout, stderr := runCLI(t, defaultCommands(testDeps()), tc.args...)
 			if code != ExitUsage {
 				t.Fatalf("exit = %d, want %d", code, ExitUsage)
 			}
@@ -100,18 +107,86 @@ func TestUsageErrorsExitTwoOnStderr(t *testing.T) {
 	}
 }
 
+// rawControls are characters NFR-08 names: ESC (C0), CR, a C1 control (U+009B,
+// CSI) and a bidi override (U+202E). None may reach the terminal raw.
+const rawControls = "\x1b\r\u009b\u202e"
+
+// QA-V03: unknown-command path (quote()).
 func TestUsageErrorQuotesControlCharacters(t *testing.T) {
-	_, _, stderr := runCLI(t, defaultCommands(), "bad\x1b[31mcmd\r\n")
-	if strings.ContainsAny(stderr, "\x1b\r") {
+	code, stdout, stderr := runCLI(t, defaultCommands(testDeps()), "bad\x1b[31m\u009b\u202ecmd\r\n")
+	if code != ExitUsage {
+		t.Fatalf("exit = %d, want %d", code, ExitUsage)
+	}
+	if stdout != "" {
+		t.Fatalf("unexpected stdout: %q", stdout)
+	}
+	if strings.ContainsAny(stderr, rawControls) {
 		t.Fatalf("raw control characters echoed to the terminal: %q", stderr)
+	}
+	firstLine, _, _ := strings.Cut(stderr, "\n")
+	for _, escaped := range []string{`\x1b`, `\u009b`, `\u202e`, `\r`, `\n`} {
+		if !strings.Contains(firstLine, escaped) {
+			t.Errorf("error line does not show %s escaped: %q", escaped, firstLine)
+		}
 	}
 }
 
-// Until slices 2-5 land, login and logout must fail visibly, never report success.
-func TestNotImplementedCommandsFailWithoutFakingSuccess(t *testing.T) {
+// QA-V01: flag-error path (escape()).
+func TestFlagErrorEscapesControlCharacters(t *testing.T) {
+	code, stdout, stderr := runCLI(t, defaultCommands(testDeps()), "login", "--x\x1b[2J\u009b\u202ey")
+	if code != ExitUsage {
+		t.Fatalf("exit = %d, want %d", code, ExitUsage)
+	}
+	if stdout != "" {
+		t.Fatalf("unexpected stdout: %q", stdout)
+	}
+	if strings.ContainsAny(stderr, rawControls) {
+		t.Fatalf("raw control characters echoed to the terminal: %q", stderr)
+	}
+	firstLine, _, _ := strings.Cut(stderr, "\n")
+	for _, escaped := range []string{`\x1b`, `\u009b`, `\u202e`} {
+		if !strings.Contains(firstLine, escaped) {
+			t.Errorf("flag error does not show %s escaped: %q", escaped, firstLine)
+		}
+	}
+}
+
+// QA-V02: "<cmd> -h" prints that command's help, identical to "help <cmd>".
+func TestCommandHelpFlagEqualsHelpCommand(t *testing.T) {
 	for _, name := range []string{"login", "logout"} {
+		_, viaHelp, _ := runCLI(t, defaultCommands(testDeps()), "help", name)
+		for _, flag := range []string{"-h", "--help", "-help"} {
+			code, viaFlag, _ := runCLI(t, defaultCommands(testDeps()), name, flag)
+			if code != ExitSuccess || viaFlag != viaHelp {
+				t.Errorf("%s %s: exit %d, output differs from \"help %s\":\n%s", name, flag, code, name, viaFlag)
+			}
+			if !strings.HasPrefix(viaFlag, "Usage:\n  repops "+name+"\n") {
+				t.Errorf("%s %s does not start with its own usage line:\n%s", name, flag, viaFlag)
+			}
+		}
+	}
+}
+
+// QA-V04 (DEV decision): "help -h" / "help --help" show the top-level help and
+// exit 0, like "repops -h"; any other flag after "help" stays a usage error.
+func TestHelpHelpFlagShowsTopLevelHelp(t *testing.T) {
+	_, top, _ := runCLI(t, defaultCommands(testDeps()), "help")
+	for _, flag := range []string{"-h", "--help", "-help"} {
+		code, stdout, stderr := runCLI(t, defaultCommands(testDeps()), "help", flag)
+		if code != ExitSuccess || stdout != top || stderr != "" {
+			t.Errorf("help %s: exit %d, stdout equals top-level help: %v, stderr %q", flag, code, stdout == top, stderr)
+		}
+	}
+	if code, _, _ := runCLI(t, defaultCommands(testDeps()), "help", "-x"); code != ExitUsage {
+		t.Errorf("help -x: exit %d, want %d", code, ExitUsage)
+	}
+}
+
+// Until slices 4-5 land, login must fail visibly, never report success.
+func TestNotImplementedCommandsFailWithoutFakingSuccess(t *testing.T) {
+	for _, name := range []string{"login"} {
 		t.Run(name, func(t *testing.T) {
-			code, stdout, stderr := runCLI(t, defaultCommands(), name)
+			code, stdout, stderr := runCLI(t, defaultCommands(testDeps()), name)
 			if code != ExitFailure {
 				t.Fatalf("exit = %d, want %d", code, ExitFailure)
 			}
