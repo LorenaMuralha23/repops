@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"strings"
 	"testing"
 
@@ -136,6 +137,38 @@ func TestLogoutKeychainFailure(t *testing.T) { // AC-27
 	}
 }
 
+// QA-V08: an error that is not a port error (which the keychain adapter never
+// returns today) must still map to the generic reason, never to its own text.
+func TestLogoutRawErrorShowsOnlyTheGenericReason(t *testing.T) { // AC-27, AC-29
+	raw := errors.New("raw keychain failure " + sentinelAccess + " " + sentinelRefresh)
+	cases := []struct {
+		name               string
+		loadErr, deleteErr error
+	}{
+		{"raw error when reading", raw, nil},
+		{"raw error when deleting", nil, raw},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			store := testfakes.NewStore()
+			store.Put(testfakes.StoreAccount, sentinelCredential("L"))
+			store.LoadErr, store.DeleteErr = tc.loadErr, tc.deleteErr
+			code, stdout, stderr := execLogout(t, store, "windows") // asserts no secret in either stream
+			if code != ExitFailure || stdout != "" {
+				t.Fatalf("exit = %d, stdout = %q; want %d and no stdout", code, stdout, ExitFailure)
+			}
+			for _, want := range []string{"may still be stored", ports.ErrDeleteFailed.Error(), "remove it manually"} {
+				if !strings.Contains(stderr, want) {
+					t.Errorf("stderr lacks %q:\n%s", want, stderr)
+				}
+			}
+			if strings.Contains(stderr, "raw keychain failure") {
+				t.Errorf("stderr shows the raw error text:\n%s", stderr)
+			}
+		})
+	}
+}
+
 // AC-28 is structural in this slice: Deps holds no network client, and
 // auth.Logout takes only the credential store. Revisited when the GitHub
-// gateway joins Deps (slice 3).
+// gateway joins Deps (slice 4).

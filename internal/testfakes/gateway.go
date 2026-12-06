@@ -1,0 +1,131 @@
+package testfakes
+
+import (
+	"context"
+	"errors"
+	"slices"
+
+	"github.com/LorenaMuralha23/repops/internal/core/ports"
+)
+
+// ErrUnscripted is returned by Gateway when a method is called and no reply
+// is left in its queue. A test that sees it made an unplanned request.
+var ErrUnscripted = errors.New("fake gateway: no scripted reply left")
+
+// Scripted replies, one per call, consumed in order.
+type (
+	DeviceCodeReply struct {
+		Code ports.DeviceCode
+		Err  error
+	}
+	PollReply struct {
+		Result ports.PollResult
+		Err    error
+	}
+	TokenReply struct {
+		Tokens ports.TokenSet
+		Err    error
+	}
+	UserReply struct {
+		User ports.User
+		Err  error
+	}
+)
+
+// Gateway method names, as recorded in GatewayCall.Method.
+const (
+	MethodRequestDeviceCode = "RequestDeviceCode"
+	MethodPollDeviceToken   = "PollDeviceToken"
+	MethodRefreshToken      = "RefreshToken"
+	MethodGetUser           = "GetUser"
+)
+
+// GatewayCall records one request the fake "sent".
+type GatewayCall struct {
+	Method string
+	Scopes []string     // RequestDeviceCode only
+	Secret ports.Secret // the device code, refresh token or access token sent
+}
+
+// Gateway is a scripted, in-memory ports.GitHubGateway. Like the HTTP
+// adapter, it returns ctx.Err() without "sending" (and without recording) a
+// request when the context is already done.
+type Gateway struct {
+	DeviceCodes []DeviceCodeReply
+	Polls       []PollReply
+	Refreshes   []TokenReply
+	Users       []UserReply
+
+	Calls []GatewayCall
+}
+
+var _ ports.GitHubGateway = (*Gateway)(nil)
+
+// CallCount returns how many requests of the given method were recorded.
+func (g *Gateway) CallCount(method string) int {
+	n := 0
+	for _, c := range g.Calls {
+		if c.Method == method {
+			n++
+		}
+	}
+	return n
+}
+
+func (g *Gateway) RequestDeviceCode(ctx context.Context, scopes []string) (ports.DeviceCode, error) {
+	if err := ctx.Err(); err != nil {
+		return ports.DeviceCode{}, err
+	}
+	g.Calls = append(g.Calls, GatewayCall{Method: MethodRequestDeviceCode, Scopes: slices.Clone(scopes)})
+	r, ok := pop(&g.DeviceCodes)
+	if !ok {
+		return ports.DeviceCode{}, ErrUnscripted
+	}
+	return r.Code, r.Err
+}
+
+func (g *Gateway) PollDeviceToken(ctx context.Context, code ports.DeviceCode) (ports.PollResult, error) {
+	if err := ctx.Err(); err != nil {
+		return ports.PollResult{}, err
+	}
+	g.Calls = append(g.Calls, GatewayCall{Method: MethodPollDeviceToken, Secret: code.DeviceCode})
+	r, ok := pop(&g.Polls)
+	if !ok {
+		return ports.PollResult{}, ErrUnscripted
+	}
+	return r.Result, r.Err
+}
+
+func (g *Gateway) RefreshToken(ctx context.Context, refresh ports.Secret) (ports.TokenSet, error) {
+	if err := ctx.Err(); err != nil {
+		return ports.TokenSet{}, err
+	}
+	g.Calls = append(g.Calls, GatewayCall{Method: MethodRefreshToken, Secret: refresh})
+	r, ok := pop(&g.Refreshes)
+	if !ok {
+		return ports.TokenSet{}, ErrUnscripted
+	}
+	return r.Tokens, r.Err
+}
+
+func (g *Gateway) GetUser(ctx context.Context, access ports.Secret) (ports.User, error) {
+	if err := ctx.Err(); err != nil {
+		return ports.User{}, err
+	}
+	g.Calls = append(g.Calls, GatewayCall{Method: MethodGetUser, Secret: access})
+	r, ok := pop(&g.Users)
+	if !ok {
+		return ports.User{}, ErrUnscripted
+	}
+	return r.User, r.Err
+}
+
+func pop[T any](q *[]T) (T, bool) {
+	var zero T
+	if len(*q) == 0 {
+		return zero, false
+	}
+	v := (*q)[0]
+	*q = (*q)[1:]
+	return v, true
+}
