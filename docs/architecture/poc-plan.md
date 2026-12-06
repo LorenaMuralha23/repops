@@ -1,6 +1,6 @@
 # Proof-of-Concept Plan (MVP)
 
-> **Status:** Prerequisites answered in D-025. PoC-1 executed on Windows ([results](#poc-1-results)); PoC-2 executed on Windows, offline and against real GitHub with the machine account ([phase A](#poc-2-status-phase-a), [phase B results](#poc-2-results-phase-b)); ADR outcomes pending owner approval; PoC-3..PoC-4 not started. Issue [#8](https://github.com/LorenaMuralha23/repops/issues/8). Context: [ADRs](adr/), [test strategy](test-strategy.md).
+> **Status:** Prerequisites answered in D-025. PoC-1 executed on Windows ([results](#poc-1-results)); PoC-2 executed on Windows, offline and against real GitHub with the machine account ([phase A](#poc-2-status-phase-a), [phase B results](#poc-2-results-phase-b)); ADR outcomes accepted (D-028); PoC-3 executed on Windows, locally and against real GitHub with the machine account ([phase A](#poc-3-status-phase-a), [phase B results](#poc-3-results-phase-b)); ADR-0006 updates pending owner approval except D-029; PoC-4 not started. Issue [#8](https://github.com/LorenaMuralha23/repops/issues/8). Context: [ADRs](adr/), [test strategy](test-strategy.md).
 > PoCs are throwaway code. They produce evidence for the ADRs marked *Proposed* and are never merged as production code.
 
 ## Which PoCs Are Still Needed (Go Chosen)
@@ -203,6 +203,72 @@ Not covered: macOS/Linux (later, via CI); the exact `expires_in` / `refresh_toke
   - The ref comparison matches `ls-remote` for heads and tags, with peeled tags and `HEAD` excluded.
   - Pull-ref size measurement recorded.
 - **Effort:** 1 day. **Prerequisites:** P-1, P-5; for part (b) also P-2, P-3 and P-6 (one private repository created on the machine account).
+
+### PoC-3 status (phase A)
+
+- **Implemented, tested locally only (2026-12-05).** Spike in [`spikes/poc3-local-copy/`](../../spikes/poc3-local-copy/README.md) (throwaway; stdlib + system `git` 2.54.0.windows.1; module dependency only `zalando/go-keyring` v0.2.8 to reuse the PoC-2 login). There were no calls to github.com. Tests use a Go TLS server in front of `git http-backend` that requires a random fake token (QA-A15: `GIT_ALLOW_PROTOCOL=https` unchanged, test CA via an in-package-only option).
+- Evidence: `go test -count=1 ./...` → `ok` (29 tests, 16 subtests, 0 failures, 0 skips) and `go vet ./...` clean, on Windows with Go 1.27.4. Mutation checks were caught: removing the HOME/global override, removing `http.followRedirects=false`, and inheriting the working directory each made the matching test fail.
+- **QA-A01 (part a):** confirmed. Hostile global (`HOME`), XDG and system (`GIT_CONFIG_SYSTEM`) configs with `url.insteadOf`, an unscoped `http.extraHeader`, a credential helper and `core.askPass` are ignored. Each case has a control run proving the hostile setup works without isolation. Inherited `GIT_TRACE*`, `GIT_CONFIG_PARAMETERS`, `GIT_DIR`, `GIT_SSL_NO_VERIFY` and askpass variables are dropped; proxy variables are kept. Other checks:
+  - redirects are not followed;
+  - `http://` and `file://` are refused before any request;
+  - the header scope is enforced per host;
+  - no token → typed `CredentialRejected` within seconds (asserted under 30 s), with no prompt and no Git Credential Manager;
+  - versions below 2.32 get a clear error.
+- **QA-A02 (part a):** confirmed with Bearer and Basic header forms. The clone succeeds only with the token, and every request is authorized. The token (raw and Basic-encoded) appears in no file of the copy, in no git argv and in no CLI output. The token is present only in a `GIT_CONFIG_VALUE_n` entry of the child environment, and the isolated HOME is removed afterwards.
+- **Copy flow (BR-10, ADR-0006 items 4 and 6, QA-A13):**
+  - an empty repository and a repository with 3 branches and 2 tags are both copied and verified;
+  - peeled tags, `HEAD` and `refs/pull/*` are excluded, and `--mirror` does copy `refs/pull/*`;
+  - a new commit pushed between clone and verification causes a mismatch: no final folder, and a visible `<repo>.repops-incomplete` is kept. The next attempt fails without touching it;
+  - folder cases (all on Windows): non-empty target or a file → fail with no git run; empty target → used; a target appearing before the rename → fail;
+  - reserved names (`CON`, `nul.txt`, `COM1`, ...) and names with `:`, `*`, a trailing dot and similar → fail before cloning;
+  - mid-transfer abort (used as a stand-in for disk full), interruption (process tree killed; the incomplete folder is not locked afterwards) and a write-denied destination (ACL) → fail, with no final folder;
+  - restoring a working copy with plain `git clone <copy>` works (BR-08).
+- **New findings (Suggestions for ADR-0006, pending owner review):**
+  1. **The working directory must not be inherited.** When git starts inside a repository, it loads that repository's *local* config (`insteadOf`, `extraHeader`), and `GIT_CONFIG_NOSYSTEM`/`GIT_CONFIG_GLOBAL` do not cover it. Fix applied in the spike: run git from an empty folder with `GIT_CEILING_DIRECTORIES`. Proven with a control test.
+  2. **Windows path limit:** with Git for Windows 2.54, the https remote helper fails with `'$GIT_DIR' too big` when the repository path exceeds **220 characters** (220 OK, 221 fails), even with `core.longpaths=true`. Between about 205 and 220 characters, `core.longpaths=true` is required. The spike checks the length before cloning and fails clearly (FR-26 "unusable folder"). The limit may change with other git versions.
+  3. **TLS backend:** `GIT_CONFIG_NOSYSTEM` also drops Git for Windows' system `http.sslBackend=schannel` (Windows certificate store), so git falls back to OpenSSL with its bundled CAs. Users behind a TLS-intercepting proxy may then fail. schannel works when set explicitly, including in tests via `http.schannelUseSSLCAInfo`. Open question for the owner: set `http.sslBackend=schannel` explicitly on Windows?
+  4. On this Windows 11 machine, `os.Mkdir("CON")` **succeeds**, so FR-26 must be enforced by RepOps' own name check, not by relying on the OS to fail.
+  5. With git 2.54 (curl), even an unscoped header was not forwarded to a redirect target on a different port. `http.followRedirects=false` remains the guarantee.
+- **QA-A22:** the account guard (`yeahOkLu23`) runs before any git process in `seed`, `copy`, `verify` and `advance`. On a wrong account the token is deleted and no git command runs (tested).
+- **Not yet done:** part (b) live clone and push on the machine account, and part (c) pull-ref size on a public repository. Both wait for owner approval of the phase-B write list (Issue #8). Disk-full is not simulated directly.
+
+### PoC-3 results (phase B)
+
+Run by the owner on 2026-12-05 on Windows (git 2.54.0.windows.1), with the spike binary built into `%TEMP%\repops-poc3\`, the machine account `yeahOkLu23` and the operations approved in D-029. Source: the owner's output log, relayed in Issue #8. Local copies were written to `%TEMP%\repops-poc3\copies-basic\`.
+
+**Observed live**
+
+| Step | Result |
+|---|---|
+| `gitcheck` (twice) | `git version 2.54.0.windows.1` OK. Effective config shows **only** command-scope entries (`credential.helper=`, `http.followredirects=false`, `core.askpass=`, `core.longpaths=true`); no global, system or local entries, although this machine's system config sets `http.sslBackend=schannel` and `credential.helper=manager` |
+| `login`, `whoami` | Account guard passed (`yeahOkLu23`), scopes `[repo]` |
+| `seed` and `copy` with **Bearer** (3 runs) | `FAILED: credential rejected`, `fatal: could not read Username for 'https://github.com': terminal prompts disabled`, BR-18 note, exit 1. **github.com does not accept `Authorization: Bearer` for git over HTTPS.** No prompt and no Git Credential Manager appeared |
+| `seed -auth basic` (W2) | Guard passed; pushed 3 branches and 2 tags, no force push, exit 0 |
+| `copy -auth basic` | `Copy OK`, `Verified refs: 5 (branches 3, tags 2; peeled tags, HEAD and other namespaces excluded)`: `feature-a 0cfe012dc949`, `feature-b 84e466eb47c8`, `main e45d03016471`, `v0.1 0e8794c02053`, `v1.0 2582ba820923` (annotated). Restore hint printed |
+| `verify -auth basic` | `MATCH`, 5 refs |
+| `advance -auth basic` (W3) | One fast-forward commit pushed to `feature-a` |
+| `verify -auth basic` again | `MISMATCH: ... different commit: refs/heads/feature-a` (BR-17: would not delete), exit 1 |
+| `sizecheck octocat/Spoon-Knife` | **Not completed:** only the `Remote (anonymous, read-only)` line, then interrupted (Ctrl+C). No measurement |
+| `leakcheck` (log + build folder with copies) | `scanned 25 file(s); ... matches: 0` |
+| `logout` | Keyring entry deleted, revocation link shown |
+| CLI ergonomics | Two usage errors (exit 2) caused by the position of `-auth basic`. No effect on GitHub. The spike now accepts `-auth` anywhere and defaults to Basic |
+
+The test repository `yeahOkLu23/repops-e2e-poc3-k7m2q9` is kept for PoC-4 (D-029).
+
+**Exit-criteria verdicts**
+
+| Criterion | Verdict |
+|---|---|
+| QA-A01: only the ADR-0006 settings; global/system config ignored | **Met live** for the effective config on a machine with a real system config (schannel, GCM), and no prompt on a rejected credential. Hostile `insteadOf`/header/helper, local repository config, trace variables, proxies kept and the version check: **offline only** (phase A) |
+| QA-A02: clone succeeds only with the token | **Met live** with HTTP Basic on a private repository. Also **live:** Bearer is rejected, so the header form matters (see ADR-0006 update) |
+| QA-A02: token in no file, not in argv, not in output; redirects not followed | **Files and output: met live** (`leakcheck` 0 over the log and the copies). **argv and redirects: offline only** |
+| Part (b): URL-scoped `extraHeader` against github.com | **Met live** with `http.https://github.com/.extraHeader` in Basic form |
+| Ref comparison equals `ls-remote` heads/tags; peeled tags and `HEAD` excluded | **Met live** (5 refs incl. an annotated tag; `MATCH`, then `MISMATCH` after a new commit, BR-17) |
+| QA-A13: ADR-0006 folder table on Windows | **Offline only** (phase A, all cases) |
+| Pull-ref size measurement (part c) | **Not done.** `sizecheck` was interrupted; the `--mirror` vs `--bare` question stays open |
+| QA-A22: account guard before every token command | **Met live** (guard passed before each `seed`, `copy`, `verify`, `advance`) and tested offline for the failure case |
+
+Not covered: macOS/Linux; real disk-full. D-029 (explicit schannel) is a product decision and was not exercised in phase B: the spike did not set `http.sslBackend`, so git used its built-in default (not verified which). Proposed ADR updates are in [ADR-0006](adr/0006-local-copy-system-git.md#poc-3-outcome-2026-12-05).
 
 ## PoC-4: GitHub Constraints
 
