@@ -1,6 +1,6 @@
 # Proof-of-Concept Plan (MVP)
 
-> **Status:** Proposal, pending owner authorization. No PoC has been started. Issue [#8](https://github.com/LorenaMuralha23/repops/issues/8). Context: [ADRs](adr/), [test strategy](test-strategy.md).
+> **Status:** Prerequisites answered in D-025. PoC-1 executed on Windows ([results](#poc-1-results)); PoC-2..PoC-4 not started. Issue [#8](https://github.com/LorenaMuralha23/repops/issues/8). Context: [ADRs](adr/), [test strategy](test-strategy.md).
 > PoCs are throwaway code. They produce evidence for the ADRs marked *Proposed* and are never merged as production code.
 
 ## Which PoCs Are Still Needed (Go Chosen)
@@ -70,6 +70,56 @@ After registering, **do not generate a client secret**; RepOps does not need one
   - Hostile strings render inert.
   - Works in Windows Terminal and PowerShell/conhost, plus a Linux terminal and macOS if available (P-7).
 - **Effort:** 1 day. **Prerequisites:** P-1, P-4, P-5.
+
+### PoC-1 Results
+
+- **Date / platform:** 2026-12-05, Windows 11, Go 1.27.4 (`GOTOOLCHAIN=local`). Code: [`spikes/poc1-selection-ui/`](../../spikes/poc1-selection-ui/) (throwaway).
+- **Versions:** `charm.land/bubbletea/v2` v2.2.0, `charm.land/lipgloss/v2` v2.1.1, `charm.land/huh/v2` v2.0.3, `github.com/charmbracelet/x/exp/teatest/v2` v2.0.0-20261204065325-e2f5afe308ce (experimental module, pseudo-version only). `go mod verify`: all modules verified. Transitive modules: 40 in `go list -m all`, all pulled in by the four approved modules.
+- **Method:** both variants run as real `tea.Program`s under `teatest`, driven by key messages; state and rendered view inspected between keystrokes; the raw byte stream sent to the (virtual) terminal is checked for hostile sequences. 200 synthetic repositories, 15 fixed entries (11 hostile).
+- **Command:** `go test -count=1 -v ./...` → `ok` (28 top-level tests, all passing, about 5 s; 3 consecutive runs, no flakes). `go vet ./...` clean, `gofmt -l .` empty.
+
+**Status: Validated (automated, Windows, virtual terminal only).** The real-terminal checks are still open; see below.
+
+| Criterion | Custom Bubble Tea model | `huh` MultiSelect v2.0.3 |
+|---|---|---|
+| FR-09 nothing preselected, toggle ±1 | Pass | Pass |
+| FR-09 no select-all | Pass (no binding) | **Gap by default:** Ctrl+A selects all 200. Workaround: `Limit(len)` (the keymap cannot disable it; huh re-enables it on every update) |
+| FR-10 substring, case-insensitive, name only | Pass | Pass (`strings.Contains` + `ToLower` on the option label) |
+| FR-10 "no repositories match" | Pass | **Fails:** empty list, no message. There is no public hook to add one (filter value not exposed) |
+| FR-11 selection persists across filter changes | Pass (incl. clearing with Backspace, Ctrl+U, Esc) | Pass |
+| FR-12 counter always visible | Pass (80×24, 40×8, 200×60, scrolled to entry 200, no-match) | Pass with workarounds: it must go in the description (huh replaces the title with the filter input) and needs a static initial value (a `DescriptionFunc` bound to an empty slice is never evaluated: the empty slice hashes to 0) |
+| FR-13 empty selection blocked with a message | Pass (message only when continuing) | Blocks, but **deviates:** `Validate` runs on focus and on every toggle, so the error shows on the first frame, before any continue attempt, and hides the key help |
+| FR-14 cancel | Pass (Ctrl+C; Esc when the filter is empty) | Pass (Ctrl+C only) |
+| NFR-08 hostile text inert, one entry per repo | Pass (view and terminal byte stream) | Pass, **provided** labels are sanitized before building options |
+| NFR-09 ≥150 entries | Pass (200) | Pass (200) |
+
+Other findings:
+
+- `huh` matches toggles by the option's **display label**: two repositories with the same label toggle together (test `TestHuh_Gap_DuplicateKeysToggleTogether`). Labels would have to be unique (e.g. `owner/name`).
+- In `huh`, Space while the filter is focused is typed into the filter (the list empties); the user must press Enter/Esc before toggling. In the custom model, toggling works while filtering.
+- Pasted filter text with CR/LF/ESC/bidi characters is stripped in the custom model (`TestCustom_PasteIsSanitized`).
+- `teatest` v2 is an experimental `x/exp` module with no tagged releases. It is fine for tests, but pin it, and it may change.
+- Without a TTY (stdin redirected), the binary enters raw/alt-screen mode and waits (smoke run killed by `timeout` after 5 s, exit 124). That does not matter for the MVP (NFR-11, interactive only), but the production CLI should detect a missing TTY and fail clearly.
+
+**Recommendation (Suggestion, pending owner approval):** use the **custom Bubble Tea model** + Lip Gloss. `huh` fails FR-10 (no message), and FR-09/FR-12/FR-13 only hold with workarounds or with deviations. Keep `huh` out of the dependency list unless it is later needed for other prompts. Details in [ADR-0007](adr/0007-interactive-selection-ui.md).
+
+**Needs manual check by the owner (not verified by DEV):** real-terminal rendering, terminal restore and key handling in Windows Terminal, PowerShell/conhost and cmd. Steps are in Issue #8 (DEV completion comment) and are summarized here:
+
+1. Windows Terminal (PowerShell tab): `cd C:\Workspace\repops\spikes\poc1-selection-ui; $env:GOTOOLCHAIN="local"; go run . -ui custom`
+2. conhost PowerShell: press Win+R, run `conhost.exe powershell`, then the same commands.
+3. conhost cmd: Win+R → `conhost.exe cmd`, then `cd /d C:\Workspace\repops\spikes\poc1-selection-ui` and `set GOTOOLCHAIN=local` and `go run . -ui custom`.
+4. In each terminal, check:
+   - Hostile entries appear as visible escapes, for example `evil-osc-title\x1b]0;PWNED-TITLE\x07`.
+   - The window/tab title does **not** change to `PWNED-TITLE`, the screen is not cleared, there is no red or blinking text, no clickable link and no beep.
+   - `evil-rlo\u202egpj.exe` reads left to right.
+   - Each repository is on one line.
+   - `Selected: 0 of 200` is shown at start and stays visible while scrolling (hold Down) and while resizing the window.
+   - Typing `calc` shows exactly `Calculator`, `my-calc` and `CALC-legacy`. Typing `zzz` shows `No repositories match` and leaves the counter unchanged.
+   - Enter with 0 selected shows the message.
+5. Restore: press Ctrl+C mid-filter. The prompt returns, `Cancelled. Nothing was selected or changed.` is printed, the cursor is visible, typed text echoes, there are no leftover colors and the previous scrollback is back. Repeat with Esc (twice when a filter is active). Then select 2 entries and press Enter: the 2 names are printed, sanitized.
+6. Optional: `go run . -ui huh` to see the `huh` gaps for yourself.
+
+**Owner manual check result (2026-12-05):** run with `-ui custom` in **PowerShell and cmd** on Windows. All checklist items passed: hostile entries shown escaped; no title change, flicker, colors or bell; one line per repository; counter visible while scrolling and resizing; `calc` filter exact; `zzz` shows the no-match message with the counter unchanged; Enter with 0 selected shows the message; Ctrl+C restores the terminal with the cancel message; selecting 2 items prints both names. Windows Terminal was not reported separately.
 
 ## PoC-2: Auth + Keychain
 
