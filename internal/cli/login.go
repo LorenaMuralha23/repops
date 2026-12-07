@@ -30,12 +30,17 @@ permission, which RepOps asks for only the first time you delete one.`
 	msgStoredRejected   = "GitHub rejected the stored credential for %s. Connecting again."
 	msgStoredLacksRepo  = `The stored credential for %s lacks the required "repo" permission. Connecting again.`
 	msgStoredUnreadable = "The stored credential is unreadable. Connecting again."
+	// D-045 (AC-61): the refresh and its write succeeded, then validation
+	// failed.
+	msgRenewedRejected    = "RepOps renewed and saved the stored credential for %s, but GitHub then rejected it. Connecting again."
+	msgRenewedUnconfirmed = "RepOps renewed and saved the stored credential, but the later validation failed: %s; its validity could not be confirmed."
 
 	msgNothingSaved    = "Nothing was saved."
 	msgStoredKept      = "Your stored credential was not changed."
 	msgStoredRenewed   = "Your stored credential was renewed and is otherwise unchanged."
 	msgAuthorizedHint  = "If you already authorized RepOps on GitHub, connect again; no credential was saved."
 	msgTryAgain        = `Run "repops login" to try again.`
+	msgAuthAgain       = `Run "repops login" to authenticate again.`
 	msgLoginAfterReset = `Run "repops login" again after the limit resets.`
 	msgLoginAccess     = `Check your access on GitHub (for example, single sign-on authorization for an organization), then run "repops login" again.`
 	msgNoFiles         = "RepOps never stores credentials in files; it uses only the system keychain, so it cannot work without one."
@@ -49,6 +54,8 @@ func (u loginUI) Reconnecting(reason auth.ReconnectReason, storedLogin string) {
 	switch reason {
 	case auth.StoredRejected:
 		fmt.Fprintf(u.out, msgStoredRejected+"\n", login)
+	case auth.StoredRenewedRejected:
+		fmt.Fprintf(u.out, msgRenewedRejected+"\n", login)
 	case auth.StoredLacksRepo:
 		fmt.Fprintf(u.out, msgStoredLacksRepo+"\n", login)
 	default:
@@ -116,7 +123,7 @@ func loginFailure(err error) []string {
 	case errors.Is(err, auth.ErrInterrupted):
 		return []string{"Interrupted. " + outcome}
 	case errors.As(err, &refreshSave):
-		return []string{fmt.Sprintf(msgRefreshNotSaved, keychainWriteReason(refreshSave.Cause)), msgTryAgain}
+		return []string{fmt.Sprintf(msgRefreshNotSaved, keychainWriteReason(refreshSave.Cause)), msgAuthAgain} // AC-60
 	case errors.As(err, &save):
 		return []string{"the credential could not be saved: " + keychainWriteReason(save.Cause) + ". Nothing was stored.", msgTryAgain}
 	case errors.As(err, &unavailable):
@@ -137,6 +144,9 @@ func loginFailure(err error) []string {
 			`Run "repops login" again and approve the requested access.`}
 	case errors.As(err, &restricted):
 		return []string{restricted.Error() + ". " + outcome, msgLoginAccess}
+	case ce != nil && ce.StoredRenewed && (errors.As(err, &network) || errors.As(err, &unexpected)):
+		// AC-61: validity could not be confirmed after a stored renewal.
+		return []string{fmt.Sprintf(msgRenewedUnconfirmed, err.Error()), msgStoredRenewed, msgTryAgain}
 	case errors.As(err, &network):
 		return withHint(stage, network.Error(), outcome, msgTryAgain)
 	case errors.As(err, &rateLimit):

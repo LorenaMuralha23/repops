@@ -238,17 +238,17 @@ func TestGuardFailures(t *testing.T) { // AC-14, AC-15, AC-36, AC-52, AC-54, AC-
 		{"refresh saved fails", func() ports.Credential { return expiringEntry("L", time.Minute) }, func(s *testfakes.Store, gw *testfakes.Gateway) {
 			gw.Refreshes = []testfakes.TokenReply{refreshReply()}
 			s.SaveErr = errors.New("raw keychain failure " + accessRefreshedAccess)
-		}, []string{"renewed credential could not be saved: the system keychain reported an error", "no longer works",
+		}, []string{"renewed credential could not be saved: the system keychain reported an error", "The previously stored credential is no longer valid.",
 			`Run "repops login" to connect again.`}, []string{"raw keychain failure"}},
 		{"refresh save refused", func() ports.Credential { return expiringEntry("L", time.Minute) }, func(s *testfakes.Store, gw *testfakes.Gateway) { // QA-V24
 			gw.Refreshes = []testfakes.TokenReply{refreshReply()}
 			s.SaveErr = ports.ErrAccessRefused
-		}, []string{"renewed credential could not be saved: the system keychain refused access (locked or denied)", "no longer works",
+		}, []string{"renewed credential could not be saved: the system keychain refused access (locked or denied)", "The previously stored credential is no longer valid.",
 			`Run "repops login" to connect again.`}, []string{"Unlock it and run the command again."}},
 		{"refresh save unavailable", func() ports.Credential { return expiringEntry("L", time.Minute) }, func(s *testfakes.Store, gw *testfakes.Gateway) { // QA-V24
 			gw.Refreshes = []testfakes.TokenReply{refreshReply()}
 			s.SaveErr = &ports.UnavailableError{Component: "Linux Secret Service"}
-		}, []string{"renewed credential could not be saved: no system keychain is available (Linux Secret Service)", "no longer works",
+		}, []string{"renewed credential could not be saved: no system keychain is available (Linux Secret Service)", "The previously stored credential is no longer valid.",
 			`Run "repops login" to connect again.`}, []string{"never stores credentials in files"}},
 		{"401", func() ports.Credential { return sentinelCredential("L") }, func(_ *testfakes.Store, gw *testfakes.Gateway) {
 			gw.Users = []testfakes.UserReply{{Err: ports.ErrRejected}}
@@ -550,7 +550,7 @@ func TestUpgradeCancelled(t *testing.T) { // AC-21, AC-34 (upgrade)
 	}
 }
 
-func TestUpgradeFailures(t *testing.T) { // AC-23, AC-24, AC-46, AC-49, AC-59
+func TestUpgradeFailures(t *testing.T) { // AC-23, AC-24, AC-46, AC-49, AC-59, AC-62, AC-63
 	evil := "SAML\x1b[31m enforced\r\n\U0000202E " + ports.Redacted
 	cases := []struct {
 		name   string
@@ -564,7 +564,7 @@ func TestUpgradeFailures(t *testing.T) { // AC-23, AC-24, AC-46, AC-49, AC-59
 			"Account M has now authorized RepOps with permission to delete repositories.",
 			"sign in to GitHub as M", revokeLink, "authorize as L"}},
 		{"delete_repo not granted", "L", []string{"repo"}, nil, []string{"insufficient permission", `did not grant the "delete_repo" permission`}},
-		{"repo not granted", "L", []string{"delete_repo"}, nil, []string{"insufficient permission", `did not grant the "repo" permission`}}, // QA-V25 (ii)
+		{"repo not granted", "L", []string{"delete_repo"}, nil, []string{"insufficient permission", `did not grant the "repo" permission`}}, // AC-62, QA-V25 (ii)
 		{"save fails", "L", []string{"delete_repo", "repo"}, func(s *testfakes.Store, _ *testfakes.Gateway) {
 			s.SaveErr = errors.New("raw keychain failure " + loginNewAccess)
 		}, []string{"could not be saved: the system keychain reported an error"}},
@@ -580,7 +580,7 @@ func TestUpgradeFailures(t *testing.T) { // AC-23, AC-24, AC-46, AC-49, AC-59
 		{"403 at validation", "L", nil, func(_ *testfakes.Store, gw *testfakes.Gateway) {
 			gw.Users[1] = testfakes.UserReply{Err: &ports.UnexpectedError{Step: ports.StepValidation, Status: 403, Detail: text.Sanitize(evil)}}
 		}, []string{"access restricted by GitHub: " + text.Sanitize(evil).String()}},
-		{"new token rejected", "L", nil, func(_ *testfakes.Store, gw *testfakes.Gateway) {
+		{"new token rejected", "L", nil, func /* AC-63 */ (_ *testfakes.Store, gw *testfakes.Gateway) {
 			gw.Users[1] = testfakes.UserReply{Err: ports.ErrRejected}
 		}, []string{"GitHub rejected the new credential."}},
 	}

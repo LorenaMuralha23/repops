@@ -29,7 +29,7 @@ const (
 	msgCheckAccess       = "Check your access on GitHub (for example, single sign-on authorization for an organization), then run the command again."
 	msgGuardInterrupted  = "Interrupted before any repository was read or changed."
 	msgGuardRejected     = "GitHub rejected the stored credential: it may have expired, or the RepOps app may have been revoked."
-	msgRefreshNotSaved   = "GitHub renewed the stored credential, but the renewed credential could not be saved: %s. The stored credential no longer works."
+	msgRefreshNotSaved   = "GitHub renewed the stored credential, but the renewed credential could not be saved: %s. The previously stored credential is no longer valid."
 	msgLacksRepo         = `insufficient permission: the stored credential lacks the "repo" permission, which RepOps needs to list repositories and change their visibility.`
 
 	// msgDeletePermission is the FR-04 delete text (spec §4.6 step 1).

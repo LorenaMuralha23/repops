@@ -61,6 +61,9 @@ const (
 	StoredRejected   ReconnectReason = iota + 1 // GET /user 401 (S-3)
 	StoredLacksRepo                             // usable but without "repo" (S-3)
 	StoredUnreadable                            // unparseable or no access token (S-4)
+	// StoredRenewedRejected: the refresh succeeded and the new pair was
+	// stored, then GET /user answered 401 (D-045, AC-61).
+	StoredRenewedRejected
 )
 
 func (r ReconnectReason) String() string {
@@ -71,6 +74,8 @@ func (r ReconnectReason) String() string {
 		return "StoredLacksRepo"
 	case StoredUnreadable:
 		return "StoredUnreadable"
+	case StoredRenewedRejected:
+		return "StoredRenewedRejected"
 	default:
 		return "ReconnectReason(" + strconv.Itoa(int(r)) + ")"
 	}
@@ -268,7 +273,10 @@ func validateStored(ctx context.Context, store ports.CredentialStore, gw ports.G
 	user, err := gw.GetUser(ctx, cred.Access)
 	switch {
 	case errors.Is(err, ports.ErrRejected) && ctx.Err() == nil:
-		return ConnectResult{}, StoredRejected, renewed, nil
+		if renewed {
+			return ConnectResult{}, StoredRenewedRejected, true, nil
+		}
+		return ConnectResult{}, StoredRejected, false, nil
 	case err != nil:
 		return ConnectResult{}, 0, renewed, validationError(ctx, err)
 	case !slices.Contains(user.Scopes, ScopeRepo):

@@ -673,6 +673,24 @@ func TestConnectRefreshRejectedReconnects(t *testing.T) { // AC-11 via a rejecte
 	})
 }
 
+func TestConnectRenewedThenRejectedReconnects(t *testing.T) { // AC-61 (401 branch)
+	synctest.Test(t, func(t *testing.T) {
+		store, gw, ui := testfakes.NewStore(), &testfakes.Gateway{}, &events{}
+		store.Put(testfakes.StoreAccount, expiringIn("L", 30*time.Minute))
+		gw.Refreshes = []testfakes.TokenReply{refreshed()}
+		gw.Users = []testfakes.UserReply{{Err: ports.ErrRejected}}
+		grantFlow(gw, "L", "repo")
+		res, err := Connect(context.Background(), store, gw, ui)
+		if err != nil || res != (ConnectResult{Outcome: Connected, Login: "L"}) {
+			t.Fatalf("Connect() = %+v, %v", res, err)
+		}
+		if ui.log[0] != fmt.Sprintf("reconnecting:%v:L", StoredRenewedRejected) {
+			t.Fatalf("UI = %v, want the renewed-then-rejected notice", ui.log)
+		}
+		assertStored(t, store, "L", newAccess)
+	})
+}
+
 func TestConnectRefreshFailureContinues(t *testing.T) { // AC-56 (connect), A-2
 	for _, f := range []error{
 		&ports.NetworkError{Step: ports.StepRefresh},

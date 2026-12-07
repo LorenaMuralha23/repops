@@ -151,7 +151,7 @@ func TestUpgradeCancelled(t *testing.T) { // AC-21, AC-34 (upgrade)
 	}
 }
 
-func TestUpgradeRefused(t *testing.T) { // AC-23, AC-24, AC-46, AC-49, AC-58, AC-59
+func TestUpgradeRefused(t *testing.T) { // AC-23, AC-24, AC-46, AC-49, AC-58, AC-59, AC-62, AC-63
 	forbidden := &ports.UnexpectedError{Step: ports.StepValidation, Status: 403, Detail: text.Sanitize("SAML enforcement")}
 	reset := time.Unix(1800000000, 0)
 	cases := []struct {

@@ -603,7 +603,8 @@ func TestLoginRefreshesAStoredEntry(t *testing.T) { // QA-V22 at CLI level
 			gw.Refreshes = []testfakes.TokenReply{refreshReply()}
 			s.SaveErr = ports.ErrAccessRefused
 			approve(gw, "L", "repo")
-		}, ExitFailure, nil, []string{"renewed credential could not be saved: the system keychain refused access", "no longer works", `Run "repops login" to try again.`}, false},
+		}, ExitFailure, nil, []string{"renewed credential could not be saved: the system keychain refused access", // AC-60 (D-045)
+			"The previously stored credential is no longer valid.", `Run "repops login" to authenticate again.`}, false},
 		{"renewed, then validation fails", func(_ *testfakes.Store, gw *testfakes.Gateway) {
 			gw.Refreshes = []testfakes.TokenReply{refreshReply()}
 			gw.Users = []testfakes.UserReply{{Err: &ports.NetworkError{Step: ports.StepValidation}}}
@@ -627,6 +628,59 @@ func TestLoginRefreshesAStoredEntry(t *testing.T) { // QA-V22 at CLI level
 				if got := gw.CallCount(testfakes.MethodRequestDeviceCode) == 1; got != tc.newFlow {
 					t.Fatalf("device flow started = %v, want %v", got, tc.newFlow)
 				}
+			})
+		})
+	}
+}
+
+func TestLoginValidationFailsAfterRenewal(t *testing.T) { // AC-61 (D-045)
+	t.Run("401: rejected, new device flow", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			store, gw := testfakes.NewStore(), &testfakes.Gateway{}
+			store.Put(testfakes.StoreAccount, expiringEntry("L", 30*time.Minute))
+			gw.Refreshes = []testfakes.TokenReply{refreshReply()}
+			gw.Users = []testfakes.UserReply{{Err: ports.ErrRejected}}
+			approve(gw, "L", "repo")
+			code, stdout, stderr := execLogin(t, context.Background(), store, gw)
+			if code != ExitSuccess || stderr != "" {
+				t.Fatalf("exit = %d, stderr:\n%s", code, stderr)
+			}
+			mustContainInOrder(t, stdout, "renewed and saved the stored credential for L", "GitHub then rejected it", "Connecting again.",
+				userCode, "Connected to GitHub as L.")
+			if gw.CallCount(testfakes.MethodRequestDeviceCode) != 1 {
+				t.Fatal("no new device flow")
+			}
+			assertEntry(t, store, "L", loginNewAccess)
+		})
+	})
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{"network", &ports.NetworkError{Step: ports.StepValidation}},
+		{"5xx", &ports.UnexpectedError{Step: ports.StepValidation, Status: 502}},
+		{"malformed", &ports.UnexpectedError{Step: ports.StepValidation, Status: 200, Detail: text.Sanitize("malformed response body")}},
+	} {
+		t.Run(tc.name+": could not be confirmed", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				store, gw := testfakes.NewStore(), &testfakes.Gateway{}
+				store.Put(testfakes.StoreAccount, expiringEntry("L", 30*time.Minute))
+				gw.Refreshes = []testfakes.TokenReply{refreshReply()}
+				gw.Users = []testfakes.UserReply{{Err: tc.err}}
+				approve(gw, "L", "repo")
+				code, stdout, stderr := execLogin(t, context.Background(), store, gw)
+				if code != ExitFailure || stdout != "" {
+					t.Fatalf("exit = %d, stdout %q", code, stdout)
+				}
+				mustContain(t, stderr, "RepOps renewed and saved the stored credential, but the later validation failed",
+					"its validity could not be confirmed", "renewed and is otherwise unchanged")
+				if strings.Contains(stderr, "not changed") {
+					t.Fatalf("says 'not changed' for a renewed entry:\n%s", stderr)
+				}
+				if gw.CallCount(testfakes.MethodRequestDeviceCode) != 0 {
+					t.Fatal("authorization started")
+				}
+				assertEntry(t, store, "L", accessRefreshedAccess)
 			})
 		})
 	}

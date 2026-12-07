@@ -288,3 +288,63 @@ Every other mandatory AC (AC-01..AC-30, AC-33..AC-59) is met at its specified le
 ### Re-validation limitations
 
 The limitations listed earlier still apply: no `-race`, no live GitHub, keychain integration not re-run (adapter unchanged), and Linux/macOS checked only with vet and cross-build.
+
+## Re-check (D-045), 2026-12-07
+
+> **Under test:** uncommitted changes on top of `5e11127` on branch `feat/9-slice5-guard-refresh-upgrade`: `internal/core/auth/connect.go`, `internal/cli/{login,access}.go` and their tests, `permission_test.go` labels, D-045 in `docs/decisions.md`, and spec AC-60..AC-63. The scratch copy was rebuilt from the working tree. No GitHub request was made, and no real `repops` keychain entry was touched (`cmdkey /list`: no `repops` target).
+
+### Verdict
+
+**Approved.** AC-60..AC-63 and D-045 are met, including the owner's wording intent. There are no regressions and no new findings. QA-V28 is closed by D-045.
+
+### Checks
+
+```
+$ go build ./... ; go vet ./... ; go vet -tags keychain ./...          -> ok
+$ GOOS=linux / GOOS=darwin: go vet ./... and go build ./...            -> ok
+$ gofmt -l .                                                           -> (no output)
+$ go mod verify ; git diff main -- go.mod go.sum | wc -l               -> all modules verified ; 0
+$ go test -count=1 ./...                                               -> all 7 packages ok
+$ go test -count=10 ./internal/core/auth/ ./internal/cli/              -> ok / ok
+```
+
+### AC-60..AC-63 against D-045
+
+| AC / D-045 item | Evidence (tests + my probe outputs) | Result |
+|---|---|---|
+| **AC-60**, D-045 (a): `login`, refresh rotated the pair but the write failed | Tested in `TestLoginRefreshesAStoredEntry/renewed_pair_not_saved`: "…could not be saved: the system keychain refused access…", "The previously stored credential is no longer valid.", `Run "repops login" to authenticate again.`, no device-code request, exit 1, sentinel checks through `execLogin`. Guard probe (generic write error) uses the same phrase: "GitHub renewed the stored credential, but the renewed credential could not be saved: the system keychain reported an error. The previously stored credential is no longer valid." + `Run "repops login" to connect again.`. Mutants D09 (old "try again" line) and D10 (old guard phrase) are killed | Pass |
+| **AC-61**, D-045 (b), 401 branch | `TestConnectRenewedThenRejectedReconnects` and `TestLoginValidationFailsAfterRenewal/401`. Probe stdout: "RepOps renewed and saved the stored credential for L, but GitHub then rejected it. Connecting again." → permission notice → code → "Connected to GitHub as L.", exit 0, one entry with the new credential. Mutants D01, D02, D04b and D12 (renewed reason dropped, wrong message, no reconnect) are killed. D03 is also killed: it reports "renewed" when no renewal happened | Pass |
+| **AC-61**, could not be confirmed (network, 5xx, malformed body) | `TestLoginValidationFailsAfterRenewal` (3 cases: no device-code request, renewed pair stored, "not changed" absent). Probe (503): "RepOps renewed and saved the stored credential, but the later validation failed: GitHub server error during the credential validation (HTTP 503); its validity could not be confirmed." + "Your stored credential was renewed and is otherwise unchanged." + `Run "repops login" to try again.`, exit 1. Mutants D05, D06 (unexpected errors excluded), D07 (applied without a renewal), D08 ("not changed") and D11 (rewords "could not be confirmed" as "rejected") are killed | Pass |
+| AC-61 boundary: rate limit / non-rate-limit 403 after a renewal | Kept under D-043, as the spec row lists only network, 5xx and unexpected responses. Probe: "GitHub rate limit reached during the credential validation; resets at … Your stored credential was renewed and is otherwise unchanged." and "access restricted by GitHub: SSO. Your stored credential was renewed and is otherwise unchanged." Both say the renewal happened and name the validation step; neither says "not changed" or "rejected" | Pass (consistent with the spec) |
+| No renewal, validation 503 (regression) | Probe: "GitHub server error during the credential validation (HTTP 503). Your stored credential was not changed." That is correct, because nothing was written | Pass |
+| **AC-62**, D-045 (c): new token with `delete_repo` but without `repo` | CLI `TestUpgradeFailures/repo_not_granted` and core `TestUpgradeRefused/repo_not_granted`: "insufficient permission: GitHub did not grant the "repo" permission. The deletion was not started…", exit 1, previous entry kept, no repository request (verified in the re-validation; mutants P06r and P19 killed) | Pass |
+| **AC-63**, D-045 (c): 401 on the new token | `TestUpgradeFailures/new_token_rejected`: "GitHub rejected the new credential. The deletion was not started…", exit 1 (not 4), previous entry kept. Mutant L13 (exit 4) was killed earlier | Pass |
+| D-045 (c): human confirmation before deletion kept | Spec §4.6 note. It belongs to UC-05 (#14); the capability only reports "granted". Nothing to test in UC-01 | N/A here (#14) |
+
+### "Rejected" vs "could not be confirmed"
+
+I reviewed every message in `login.go` and `access.go`, plus the port texts:
+
+- **"Rejected" messages** (`msgStoredRejected`, `msgRenewedRejected`, `msgGuardRejected`, the upgrade's "rejected the new credential", `ports.ErrRejected`) are printed only for `ports.ErrRejected`, which means a 401 or a rejected refresh.
+- **"Could not be confirmed"** (`msgRenewedUnconfirmed`) is printed only for `*ports.NetworkError` and `*ports.UnexpectedError` after a stored renewal.
+- In the guard, a network or 5xx error on `GET /user` after a refresh prints the network or server error, not "rejected".
+
+No message conflates the two. Mutant D11 confirms that the tests would catch a conflation.
+
+### Mutations (D-045 branches, scratch copy)
+
+12 valid mutants, 12 killed: D01–D03, D04b, D05–D12. D04 did not apply (regex) and was replaced by D04b.
+
+### #9 status
+
+UC-01 remains **complete at capability level (D-040)**, with the documented limitations:
+
+- AC-31 on macOS/Linux (CI);
+- the macOS child-process part of AC-29;
+- end-to-end re-verification in #10, #13 and #14, including AC-32b.
+
+The added mandatory ACs AC-60..AC-63 are met at their specified level (offline / fake caller).
+
+### Limitations
+
+Unchanged: no `-race` (cgo disabled), no live GitHub, keychain integration not re-run (adapter unchanged), and Linux/macOS checked with vet and cross-build only.
