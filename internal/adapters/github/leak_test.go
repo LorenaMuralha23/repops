@@ -100,6 +100,8 @@ func leakResponses(sent string) map[string]struct {
 		"redirect":               {307, `{"message":` + desc + `}`},
 		"rate limit":             {429, `{"message":` + desc + `}`},
 		"malformed with secrets": {200, `{"access_token":"` + sentinelAccess + `", "x":` + withBody},
+		"graphql error":          {200, `{"data":null,"errors":[{"type":"X","message":` + desc + `}]}`},
+		"graphql 4xx errors":     {422, `{"errors":[{"message":` + desc + `}]}`},
 	}
 }
 
@@ -119,6 +121,12 @@ func TestSecretsNeverLeak(t *testing.T) { // AC-29, AC-09, S-16
 		}},
 		"user with prefixed token": {sentinelAccess, func(c *Client) (any, error) {
 			return c.GetUser(context.Background(), ports.NewSecret(sentinelAccess))
+		}},
+		"list": {sentinelPlainAccess, func(c *Client) (any, error) { // UC-02 AC-26
+			return c.ListOwnedRepositories(context.Background(), ports.NewSecret(sentinelPlainAccess), "")
+		}},
+		"list with prefixed token": {sentinelAccess, func(c *Client) (any, error) {
+			return c.ListOwnedRepositories(context.Background(), ports.NewSecret(sentinelAccess), "")
 		}},
 	}
 	for cname, lc := range calls {

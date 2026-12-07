@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/LorenaMuralha23/repops/internal/core/ports"
 )
@@ -82,5 +83,38 @@ func TestFakeStoreOnSaveHook(t *testing.T) {
 	}
 	if c, _ := s.Load(); c.Login != "L" {
 		t.Fatal("a failed save changed the entry")
+	}
+}
+
+func TestFakeGatewayRecordsListingCursor(t *testing.T) { // AC-01 support: the cursor is recorded per request
+	g := &Gateway{Listings: []ListingReply{{Page: ContractRepoPage()}, {Page: ports.RepoPage{Repos: []ports.RepoEntry{}}}}}
+	ctx := context.Background()
+	p, err := g.ListOwnedRepositories(ctx, ports.NewSecret("tok"), "")
+	if err != nil || !EqualRepoPage(p, ContractRepoPage()) {
+		t.Fatalf("first page = %+v, %v", p, err)
+	}
+	if _, err := g.ListOwnedRepositories(ctx, ports.NewSecret("tok"), p.EndCursor); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.ListOwnedRepositories(ctx, ports.NewSecret("tok"), "x"); !errors.Is(err, ErrUnscripted) {
+		t.Fatalf("third call error = %v, want ErrUnscripted", err)
+	}
+	if g.CallCount(MethodListOwned) != 3 || g.Calls[0].After != "" || g.Calls[1].After != ContractCursor ||
+		g.Calls[1].Secret.Reveal() != "tok" {
+		t.Fatalf("calls = %+v", g.Calls)
+	}
+}
+
+func TestEqualRepoPageTellsNilRootFromEmptyRoot(t *testing.T) { // QA-L19 support
+	a := ContractRepoPage()
+	b := ContractRepoPage()
+	b.Repos[2].RootEntries = nil
+	if EqualRepoPage(a, b) {
+		t.Fatal("an empty root equals a missing root")
+	}
+	b = ContractRepoPage()
+	b.Repos[0].PushedAt = b.Repos[0].PushedAt.In(time.FixedZone("x", 3600))
+	if !EqualRepoPage(a, b) {
+		t.Fatal("the same instant in another zone differs")
 	}
 }

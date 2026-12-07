@@ -36,6 +36,10 @@ func TestProductionClientConfiguration(t *testing.T) {
 		"POST https://github.com/login/device/code",
 		"POST https://github.com/login/oauth/access_token",
 		"GET https://api.github.com/user",
+		"POST https://api.github.com/graphql",
+	}
+	if c.listingCap != 32<<20 || maxListingBody != 32<<20 || maxBody != 1<<20 { // D-048 (plan D-6)
+		t.Fatalf("listing cap = %d (const %d), auth cap = %d", c.listingCap, maxListingBody, maxBody)
 	}
 	if len(tr.allowed) != len(want) {
 		t.Fatalf("allowlist = %v", tr.allowed)
@@ -74,6 +78,12 @@ func TestAllowlistRefusesEverythingElse(t *testing.T) { // plan §6, S-16
 		{"GET", "https://api.github.com/user?access_token=x"},
 		{"GET", "https://github.com/user"},
 		{"DELETE", "https://api.github.com/repos/o/r"},
+		{"GET", "https://api.github.com/graphql"},
+		{"POST", "https://api.github.com/graphql?query=x"},
+		{"POST", "https://api.github.com/graphql/"},
+		{"POST", "https://github.com/graphql"},
+		{"POST", "http://api.github.com/graphql"},
+		{"POST", "https://api.github.com/api/graphql"},
 	}
 	for _, r := range refused {
 		u, err := url.Parse(r.url)
@@ -92,6 +102,7 @@ func TestAllowlistRefusesEverythingElse(t *testing.T) { // plan §6, S-16
 		{"POST", "https://github.com/login/device/code"},
 		{"POST", "https://github.com/login/oauth/access_token"},
 		{"GET", "https://api.github.com/user"},
+		{"POST", "https://api.github.com/graphql"},
 	}
 	for _, r := range allowed {
 		u, _ := url.Parse(r.url)
@@ -99,8 +110,8 @@ func TestAllowlistRefusesEverythingElse(t *testing.T) { // plan §6, S-16
 			t.Errorf("%s %s refused: %v", r.method, r.url, err)
 		}
 	}
-	if n := base.n.Load(); n != 3 {
-		t.Fatalf("allowed requests sent = %d, want 3", n)
+	if n := base.n.Load(); n != 4 {
+		t.Fatalf("allowed requests sent = %d, want 4", n)
 	}
 }
 

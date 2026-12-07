@@ -69,7 +69,80 @@ const (
 	ScUserNoScopesHeader      GatewayScenario = "user: 200 without X-OAuth-Scopes"
 	ScUserServerError         GatewayScenario = "user: 5xx"
 	ScUserNetwork             GatewayScenario = "user: network failure"
+
+	// Listing scenarios (UC-02 spec §4.5; plan §5).
+	ScListOK                GatewayScenario = "list: page with more pages announced"
+	ScListLastEmpty         GatewayScenario = "list: empty last page"
+	ScListRejected          GatewayScenario = "list: 401"
+	ScListPrimaryRateLimit  GatewayScenario = "list: 403 x-ratelimit-remaining 0"
+	ScListTypedRateLimit    GatewayScenario = "list: 200 RATE_LIMITED error"
+	ScListSecondary200      GatewayScenario = "list: 200 secondary rate limit message"
+	ScListSecondary403      GatewayScenario = "list: 403 secondary rate limit message"
+	ScListBare429           GatewayScenario = "list: bare 429"
+	ScListRetryAfterOnly403 GatewayScenario = "list: 403 with only retry-after"
+	ScListForbidden         GatewayScenario = "list: 403 not a rate limit"
+	ScListForbiddenSSO      GatewayScenario = "list: 403 with X-GitHub-SSO"
+	ScListRedirect          GatewayScenario = "list: 307 redirect"
+	ScListServerError       GatewayScenario = "list: 502"
+	ScListMalformed         GatewayScenario = "list: malformed body"
+	ScListGraphQLError      GatewayScenario = "list: data with a GraphQL error"
+	ScListUnreadableRoot    GatewayScenario = "list: unreadable root tree"
+	ScListNetwork           GatewayScenario = "list: network failure"
 )
+
+// ContractCursor is the endCursor of ScListOK (GitHub's observed format,
+// M-1): it must come back unchanged.
+const ContractCursor = "Y3Vyc29yOnYyOpHOAO1iHA=="
+
+// ContractForbiddenMessage is GitHub's message on the listing 403s.
+const ContractForbiddenMessage = "Resource protected by organization SAML enforcement"
+
+// ContractGraphQLErrorMessage is the error entry of ScListGraphQLError.
+const ContractGraphQLErrorMessage = "Something went wrong while executing your query."
+
+// ContractRepoPage is the page of ScListOK: a repository with every kind of
+// root entry, an empty repository (no default branch, null description and
+// push date, fork, archived) and a repository whose default branch has an
+// empty root (QA-L19).
+func ContractRepoPage() ports.RepoPage {
+	return ports.RepoPage{
+		TotalCount:  150,
+		HasNextPage: true,
+		EndCursor:   ContractCursor,
+		Repos: []ports.RepoEntry{
+			{ID: 101, Name: "alpha", Owner: ContractLogin, Visibility: "PRIVATE", Description: "First repository",
+				PushedAt: time.Date(2026, 3, 1, 2, 30, 0, 0, time.UTC), HasDefaultBranch: true,
+				RootEntries: []ports.TreeEntry{
+					{Name: "README.md", Kind: ports.EntryFile}, {Name: "docs", Kind: ports.EntryDir},
+					{Name: "vendor-lib", Kind: ports.EntrySubmodule}, {Name: "link", Kind: ports.EntryFile},
+					{Name: "odd", Kind: ports.EntryOther},
+				}},
+			{ID: 102, Name: "empty-repo", Owner: ContractLogin, Visibility: "PUBLIC", IsFork: true, IsArchived: true},
+			{ID: 103, Name: "empty-root", Owner: ContractLogin, Visibility: "PUBLIC",
+				PushedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), HasDefaultBranch: true,
+				RootEntries: []ports.TreeEntry{}},
+		},
+	}
+}
+
+// EqualRepoPage reports whether two pages are equal, comparing times with
+// Equal and telling a nil root (no default branch) from an empty one.
+func EqualRepoPage(a, b ports.RepoPage) bool {
+	if a.TotalCount != b.TotalCount || a.HasNextPage != b.HasNextPage || a.EndCursor != b.EndCursor ||
+		len(a.Repos) != len(b.Repos) || (a.Repos == nil) != (b.Repos == nil) {
+		return false
+	}
+	for i := range a.Repos {
+		x, y := a.Repos[i], b.Repos[i]
+		if x.ID != y.ID || x.Name != y.Name || x.Owner != y.Owner || x.Visibility != y.Visibility ||
+			x.Description != y.Description || !x.PushedAt.Equal(y.PushedAt) || x.IsFork != y.IsFork ||
+			x.IsArchived != y.IsArchived || x.HasDefaultBranch != y.HasDefaultBranch ||
+			(x.RootEntries == nil) != (y.RootEntries == nil) || !slices.Equal(x.RootEntries, y.RootEntries) {
+			return false
+		}
+	}
+	return true
+}
 
 type gatewayMethod int
 
@@ -78,6 +151,7 @@ const (
 	callPoll
 	callRefresh
 	callUser
+	callList
 )
 
 type contractCase struct {
@@ -140,6 +214,29 @@ func contractCases() []contractCase {
 			if r.Step != step || r.Secondary != secondary || !r.ResetAt.Equal(reset) || r.RetryAfter != retry {
 				t.Fatalf("RateLimitError = %+v, want step %v secondary %v reset %v retry %v",
 					*r, step, secondary, reset, retry)
+			}
+		}
+	}
+	forbidden := func(sso bool, detail string) func(*testing.T, any, error) {
+		return func(t *testing.T, _ any, err error) {
+			t.Helper()
+			var f *ports.ForbiddenError
+			if !errors.As(err, &f) {
+				t.Fatalf("error = %v, want *ForbiddenError", err)
+			}
+			if f.Step != ports.StepListing || f.SSO != sso || !strings.Contains(f.Detail.String(), detail) {
+				t.Fatalf("ForbiddenError = %+v, want SSO %v and detail containing %q", *f, sso, detail)
+			}
+		}
+	}
+	page := func(want ports.RepoPage) func(*testing.T, any, error) {
+		return func(t *testing.T, got any, err error) {
+			t.Helper()
+			if err != nil {
+				t.Fatalf("error = %v", err)
+			}
+			if p := got.(ports.RepoPage); !EqualRepoPage(p, want) {
+				t.Fatalf("page = %+v\nwant   %+v", p, want)
 			}
 		}
 	}
@@ -215,6 +312,23 @@ func contractCases() []contractCase {
 		{ScUserNoScopesHeader, callUser, unexpected(ports.StepValidation, 200, "X-OAuth-Scopes")},
 		{ScUserServerError, callUser, unexpected(ports.StepValidation, 503, "")},
 		{ScUserNetwork, callUser, network(ports.StepValidation)},
+		{ScListOK, callList, page(ContractRepoPage())},
+		{ScListLastEmpty, callList, page(ports.RepoPage{Repos: []ports.RepoEntry{}})},
+		{ScListRejected, callList, is(ports.ErrRejected)},
+		{ScListPrimaryRateLimit, callList, rateLimit(ports.StepListing, false, ContractRateLimitReset, 0)},
+		{ScListTypedRateLimit, callList, rateLimit(ports.StepListing, false, ContractRateLimitReset, 0)},
+		{ScListSecondary200, callList, rateLimit(ports.StepListing, true, time.Time{}, ContractRetryAfter)},
+		{ScListSecondary403, callList, rateLimit(ports.StepListing, true, time.Time{}, ContractRetryAfter)},
+		{ScListBare429, callList, rateLimit(ports.StepListing, true, time.Time{}, 0)},
+		{ScListRetryAfterOnly403, callList, rateLimit(ports.StepListing, true, time.Time{}, ContractRetryAfter)},
+		{ScListForbidden, callList, forbidden(false, ContractForbiddenMessage)},
+		{ScListForbiddenSSO, callList, forbidden(true, ContractForbiddenMessage)},
+		{ScListRedirect, callList, unexpected(ports.StepListing, 307, "redirect")},
+		{ScListServerError, callList, unexpected(ports.StepListing, 502, "")},
+		{ScListMalformed, callList, unexpected(ports.StepListing, 200, "malformed")},
+		{ScListGraphQLError, callList, unexpected(ports.StepListing, 200, ContractGraphQLErrorMessage)},
+		{ScListUnreadableRoot, callList, unexpected(ports.StepListing, 200, "root tree")},
+		{ScListNetwork, callList, network(ports.StepListing)},
 	}
 }
 
@@ -244,6 +358,7 @@ func GatewayContract(t *testing.T, stage func(t *testing.T, sc GatewayScenario) 
 		cancel()
 		for m, sc := range map[gatewayMethod]GatewayScenario{
 			callDeviceCode: ScDeviceCodeOK, callPoll: ScPollGranted, callRefresh: ScRefreshOK, callUser: ScUserOK,
+			callList: ScListOK,
 		} {
 			if _, err := invoke(ctx, stage(t, sc), m); !errors.Is(err, context.Canceled) {
 				t.Errorf("method %d with a cancelled context: error = %v, want context.Canceled", m, err)
@@ -260,6 +375,8 @@ func invoke(ctx context.Context, gw ports.GitHubGateway, m gatewayMethod) (any, 
 		return gw.PollDeviceToken(ctx, ContractDeviceCodeInput())
 	case callRefresh:
 		return gw.RefreshToken(ctx, ports.NewSecret(ContractRefreshToken))
+	case callList:
+		return gw.ListOwnedRepositories(ctx, ports.NewSecret(ContractAccessToken), "")
 	default:
 		return gw.GetUser(ctx, ports.NewSecret(ContractAccessToken))
 	}
@@ -330,6 +447,34 @@ func StageGateway(sc GatewayScenario) *Gateway {
 		g.Users = []UserReply{{Err: unexpected(ports.StepValidation, 503, "")}}
 	case ScUserNetwork:
 		g.Users = []UserReply{{Err: &ports.NetworkError{Step: ports.StepValidation}}}
+	case ScListOK:
+		g.Listings = []ListingReply{{Page: ContractRepoPage()}}
+	case ScListLastEmpty:
+		g.Listings = []ListingReply{{Page: ports.RepoPage{Repos: []ports.RepoEntry{}}}}
+	case ScListRejected:
+		g.Listings = []ListingReply{{Err: ports.ErrRejected}}
+	case ScListPrimaryRateLimit, ScListTypedRateLimit:
+		g.Listings = []ListingReply{{Err: &ports.RateLimitError{Step: ports.StepListing, ResetAt: ContractRateLimitReset}}}
+	case ScListSecondary200, ScListSecondary403, ScListRetryAfterOnly403:
+		g.Listings = []ListingReply{{Err: &ports.RateLimitError{Step: ports.StepListing, Secondary: true, RetryAfter: ContractRetryAfter}}}
+	case ScListBare429:
+		g.Listings = []ListingReply{{Err: &ports.RateLimitError{Step: ports.StepListing, Secondary: true}}}
+	case ScListForbidden:
+		g.Listings = []ListingReply{{Err: &ports.ForbiddenError{Step: ports.StepListing, Detail: text.Sanitize(ContractForbiddenMessage)}}}
+	case ScListForbiddenSSO:
+		g.Listings = []ListingReply{{Err: &ports.ForbiddenError{Step: ports.StepListing, SSO: true, Detail: text.Sanitize(ContractForbiddenMessage)}}}
+	case ScListRedirect:
+		g.Listings = []ListingReply{{Err: unexpected(ports.StepListing, 307, "redirect not followed")}}
+	case ScListServerError:
+		g.Listings = []ListingReply{{Err: unexpected(ports.StepListing, 502, "")}}
+	case ScListMalformed:
+		g.Listings = []ListingReply{{Err: unexpected(ports.StepListing, 200, "malformed response body")}}
+	case ScListGraphQLError:
+		g.Listings = []ListingReply{{Err: unexpected(ports.StepListing, 200, "GitHub reported an error: "+ContractGraphQLErrorMessage)}}
+	case ScListUnreadableRoot:
+		g.Listings = []ListingReply{{Err: unexpected(ports.StepListing, 200, "malformed response body: the root tree of a default branch could not be read")}}
+	case ScListNetwork:
+		g.Listings = []ListingReply{{Err: &ports.NetworkError{Step: ports.StepListing}}}
 	default:
 		panic("testfakes: unstaged gateway scenario " + string(sc))
 	}

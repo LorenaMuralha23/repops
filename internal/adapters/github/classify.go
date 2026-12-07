@@ -82,15 +82,33 @@ func rateLimit(step ports.Step, r response) *ports.RateLimitError {
 	if r.status != 403 && r.status != 429 {
 		return nil
 	}
-	primary := strings.TrimSpace(r.header.Get("X-RateLimit-Remaining")) == "0"
-	retryHeader := strings.TrimSpace(r.header.Get("Retry-After"))
-	msg := strings.ToLower(parseGitHubText(r.body).Message)
-	secondaryMsg := strings.Contains(msg, "secondary rate limit") || strings.Contains(msg, "abuse detection")
-	if r.status == 403 && !primary && retryHeader == "" && !secondaryMsg {
+	primary := remainingZero(r)
+	if r.status == 403 && !primary && retryAfterHeader(r) == "" && !isSecondaryMessage(parseGitHubText(r.body).Message) {
 		return nil
 	}
+	return newRateLimit(step, r, primary)
+}
+
+// remainingZero: x-ratelimit-remaining is "0" (meaningful only on a 403 or
+// 429, or next to a GraphQL rate-limit error; QA-L15).
+func remainingZero(r response) bool {
+	return strings.TrimSpace(r.header.Get("X-RateLimit-Remaining")) == "0"
+}
+
+func retryAfterHeader(r response) string { return strings.TrimSpace(r.header.Get("Retry-After")) }
+
+// isSecondaryMessage recognizes GitHub's secondary-limit wording ("You have
+// exceeded a secondary rate limit", formerly "abuse detection").
+func isSecondaryMessage(msg string) bool {
+	msg = strings.ToLower(msg)
+	return strings.Contains(msg, "secondary rate limit") || strings.Contains(msg, "abuse detection")
+}
+
+// newRateLimit builds the error with the reset time (primary only) and the
+// retry-after wait, when GitHub sent valid values.
+func newRateLimit(step ports.Step, r response, primary bool) *ports.RateLimitError {
 	e := &ports.RateLimitError{Step: step, Secondary: !primary}
-	if n, err := strconv.ParseInt(retryHeader, 10, 64); err == nil && n > 0 && n <= maxSeconds {
+	if n, err := strconv.ParseInt(retryAfterHeader(r), 10, 64); err == nil && n > 0 && n <= maxSeconds {
 		e.RetryAfter = time.Duration(n) * time.Second
 	}
 	if primary {
