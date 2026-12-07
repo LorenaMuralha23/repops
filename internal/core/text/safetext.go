@@ -53,6 +53,12 @@ func Sanitize(raw string) SafeText {
 	return SafeText{s: b.String()}
 }
 
+// IsNeutralized reports whether Sanitize replaces r with a visible escape:
+// a C0 or C1 control character (including TAB, LF, CR), DEL, a Unicode
+// format control (category Cf) or a line or paragraph separator (UC-02 §3).
+// The UC-03 filter uses it to drop these characters instead (UC-03 S-5).
+func IsNeutralized(r rune) bool { return isControl(r) || isFormatOrSeparator(r) }
+
 // isControl: a C0 or C1 control character, or DEL.
 func isControl(r rune) bool { return r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) }
 
