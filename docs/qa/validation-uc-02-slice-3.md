@@ -67,8 +67,8 @@ Rendering through `cli.Run` with fakes:
   2 repositories
   ```
 - QA probe, single repository with inner spaces and a TAB in the description: `"solo  public  fork: no  archived: no  README: no  pushed 2026-05-10  two  spaces\\tand tab   inside\n\n1 repository\n"`. Inner whitespace is kept, the TAB is escaped and the singular form is used.
-- AC-02: `2026-03-01T02:30:00Z` shows `pushed 2026-02-28` in UTC−03:00 and `pushed 2026-03-01` in UTC. AC-03: null/empty/raw-blank (`" \t\x1b​‮ "`) → `no description`; `"  text  "` → `text`; 350 and 2,000-character descriptions and a 100-character name are shown in full; no trailing space. Empty account (AC-09): stdout is exactly `no repositories found\n`, exit 0.
-- Hostile visibility (QA probe; the value is not an enum check, see QA-V40): `INTER\x1b[31mNAL‮\n` is shown as the visible escape `INTER\x1b[31mNAL‮\n`, with 1 entry by the layout rule.
+- AC-02: `2026-03-01T02:30:00Z` shows `pushed 2026-02-28` in UTC−03:00 and `pushed 2026-03-01` in UTC. AC-03: null/empty/raw-blank (`" \t\x1b\u200b\u202e "`) → `no description`; `"  text  "` → `text`; 350 and 2,000-character descriptions and a 100-character name are shown in full; no trailing space. Empty account (AC-09): stdout is exactly `no repositories found\n`, exit 0.
+- Hostile visibility (QA probe; the value is not an enum check, see QA-V40): `INTER\x1b[31mNAL\u202e\n` is shown as the visible escape `INTER\x1b[31mNAL\u202e\n`, with 1 entry by the layout rule.
 
 ### 3. Failure catalogue (QA probe through `cli.Run`; page 2 fails after page 1 succeeded)
 
@@ -116,7 +116,7 @@ All tests call `cli.Run(ctx, []string{"list"}, ...)` with `testfakes.Store` and 
 | AC-24 | `TestListUsesTheRefreshedToken` | new pair stored before both listing requests; every listing request uses the new token; no refresh text |
 | AC-25 | `TestListInterrupt` | during `GET /user` (1 request total); between refresh and write (store holds the complete new pair, no listing request); page 2 pending → ends < 1 s (fake time) after the cancel, no further request, exit 1 |
 | AC-36 | `TestListPanicDuringListing` | panic on page 2 with the token and cursor in the panic value: stderr is exactly the crash message, stdout empty, exit 1, no sentinel |
-| AC-37 | `TestListUnicodeText` | Japanese, Arabic and U+1F600 unchanged; ZWJ shown as `‍` |
+| AC-37 | `TestListUnicodeText` | Japanese, Arabic and U+1F600 unchanged; ZWJ shown as `\u200d` |
 | AC-10 | `TestListHostileText` | 13 hostile runes (incl. CSI, OSC, LF, CR, U+0085, U+009B, U+2028/9): entries by the layout rule = 13, no raw rune, visible escapes present |
 | QA-V35 | core + CLI | 40+40+40+30 → 150 entries, 4 requests (**closed**) |
 
