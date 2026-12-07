@@ -8,9 +8,9 @@ import (
 )
 
 // ListPageSize is the number of repositories requested per listing page
-// (UC-02 plan D-6; AC-01 and AC-33 assume 100). The S-13 loop bound in the
-// core uses the same value.
-const ListPageSize = 100
+// (D-049: 50 keeps a page well under GitHub's 10 s GraphQL limit, M-2). The
+// S-13 loop bound in the core uses the same value.
+const ListPageSize = 50
 
 // RepoPage is one page of the owned-repository listing (UC-02 §4.1), as
 // GitHub reported it. The adapter has validated its shape; the pagination

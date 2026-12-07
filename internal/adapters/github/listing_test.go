@@ -131,8 +131,8 @@ func TestListingRequestShape(t *testing.T) { // AC-01 (cursor as a variable), AC
 		if body.Query != listQuery {
 			t.Errorf("request %d: the query text differs from the constant", i)
 		}
-		if len(body.Variables) != 2 || body.Variables["first"] != float64(100) || body.Variables["after"] != wantAfter[i] {
-			t.Errorf("request %d variables = %v, want first 100, after %v", i, body.Variables, wantAfter[i])
+		if len(body.Variables) != 2 || body.Variables["first"] != float64(50) || body.Variables["after"] != wantAfter[i] {
+			t.Errorf("request %d variables = %v, want first 50, after %v", i, body.Variables, wantAfter[i])
 		}
 		assertNoSentinel(t, "request body", r.Body)
 		assertNoSentinel(t, "request URL", r.URL)
@@ -260,6 +260,10 @@ func TestListingClassification(t *testing.T) { // AC-12..AC-17 (adapter part); s
 		{"404 (A-4)", 404, `{"message":"Not Found"}`, nil, unexp(404, "Not Found")},
 		{"422 (A-4)", 422, `{"errors":[{"message":"invalid"}]}`, nil, unexp(422, "invalid")},
 		{"201 (A-4)", 201, ok, nil, unexp(201, "")},
+		{"500 with secondary-limit text is not a rate limit (QA-V29)", 500, `{"message":"` + secondaryMessage + `"}`,
+			[]string{"Retry-After", "60"}, unexp(500, "secondary rate limit")},
+		{"422 with secondary-limit text is not a rate limit (QA-V29)", 422, `{"errors":[{"message":"` + secondaryMessage + `"}]}`,
+			nil, unexp(422, "secondary rate limit")},
 		{"500 (AC-12)", 500, `{"message":"Server Error"}`, nil, unexp(500, "Server Error")},
 		{"502 HTML (AC-12)", 502, `<html>Bad Gateway</html>`, []string{"Content-Type", "text/html"}, unexp(502, "")},
 		{"504 timeout message (AC-12)", 504, `{"message":"We couldn't respond to your request in time"}`, nil,
@@ -325,7 +329,7 @@ func TestListingMalformedPages(t *testing.T) { // AC-12 (malformed, S-13 total, 
 		{"pageInfo missing", page("1", "", node(1, nil)), "missing page information"},
 		{"hasNextPage missing", page("1", `{"endCursor":"x"}`, node(1, nil)), "missing page information"},
 		{"nodes null", `{"data":{"viewer":{"repositories":{"totalCount":1,"pageInfo":` + lastPage + `,"nodes":null}}}}`, "missing repository list"},
-		{"101 nodes (A-7)", page("101", lastPage, nodes(101)...), "more than 100 repositories"},
+		{"51 nodes (A-7, D-049)", page("51", lastPage, nodes(51)...), "more than 50 repositories"},
 		{"cursor of 1,025 bytes (A-7)", page("1", `{"hasNextPage":true,"endCursor":"`+long+`"}`, node(1, nil)), "cursor longer than 1024 bytes"},
 		{"null node", page("1", lastPage, "null"), "invalid repository entry"},
 		{"node not an object", page("1", lastPage, "5"), "invalid repository entry"},
@@ -371,10 +375,10 @@ func TestListingMalformedPages(t *testing.T) { // AC-12 (malformed, S-13 total, 
 
 func TestListingAcceptsBoundaryPages(t *testing.T) { // A-7 bounds are exclusive; QA-L19 empty root is readable
 	cursor := strings.Repeat("c", 1024)
-	_, c := newStub(t, fixed(200, page("100", `{"hasNextPage":true,"endCursor":"`+cursor+`"}`, nodes(100)...)))
+	_, c := newStub(t, fixed(200, page("50", `{"hasNextPage":true,"endCursor":"`+cursor+`"}`, nodes(50)...)))
 	p, err := list(c, "")
-	if err != nil || len(p.Repos) != 100 || p.EndCursor != cursor || !p.HasNextPage {
-		t.Fatalf("100 entries and a 1,024-byte cursor: %d entries, err %v", len(p.Repos), err)
+	if err != nil || len(p.Repos) != 50 || p.EndCursor != cursor || !p.HasNextPage {
+		t.Fatalf("50 entries and a 1,024-byte cursor: %d entries, err %v", len(p.Repos), err)
 	}
 	_, c = newStub(t, fixed(200, page("1", lastPage, node(1, map[string]string{"defaultBranchRef": `{"target":{"tree":{"entries":[]}}}`}))))
 	p, err = list(c, "")
@@ -468,4 +472,20 @@ func TestListingNetworkAndInterrupt(t *testing.T) { // AC-12 (network, timeout),
 			t.Fatalf("took %v after the interrupt, want < 1s (S-10)", el)
 		}
 	})
+}
+
+// QA-V33: "more pages, no cursor" reaches the core as EndCursor "" whether
+// GitHub sends null, an empty string or no endCursor at all; the core's S-4
+// check then fails the listing (core/listing tests).
+func TestListingMissingCursorReachesTheCoreAsEmpty(t *testing.T) {
+	for _, info := range []string{`{"hasNextPage":true,"endCursor":null}`, `{"hasNextPage":true,"endCursor":""}`,
+		`{"hasNextPage":true}`} {
+		t.Run(info, func(t *testing.T) {
+			_, c := newStub(t, fixed(200, page("2", info, node(1, nil))))
+			p, err := list(c, "")
+			if err != nil || !p.HasNextPage || p.EndCursor != "" || len(p.Repos) != 1 {
+				t.Fatalf("page = %+v, err %v", p, err)
+			}
+		})
+	}
 }

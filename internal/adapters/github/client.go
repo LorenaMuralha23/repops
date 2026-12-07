@@ -45,7 +45,7 @@ const (
 	requestTimeout = 30 * time.Second // ADR-0005 item 7
 	maxBody        = 1 << 20          // responses larger than this are refused
 	// maxListingBody is the cap for listing pages only (UC-02 plan D-6,
-	// D-048): a page carries the root tree of up to 100 repositories, and one
+	// D-048): a page carries the root tree of up to ports.ListPageSize repositories, and one
 	// large root alone is ~350 KB (M-1).
 	maxListingBody = 32 << 20
 	userAgent      = "repops"

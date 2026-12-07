@@ -142,6 +142,8 @@ Recommendation (D-3): apply S-11 with `CREATED_AT ASC`; the PO records the two r
 
 **Page size and cost.** `first` must be 1–100; cost = (requests per connection, assuming `first` is reached) / 100, minimum 1 ([GraphQL limits](https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api)). `Tree.entries` is a list, not a connection, so it adds no points: **1 point per page of 100**, matching the 2026-12-05 measurement ([proposal §4](../mvp-architecture-proposal.md)). Page size **100** (the ACs assume it: AC-01, AC-33). 5,000 points/hour → about 500,000 repositories per hour; rate limit is not a practical constraint.
 
+**Amended by D-049 (2026-12-07):** the page size is **50**, not 100. M-1 timed a 100-repository page with root entries at 5.2–8.7 s against GitHub's 10 s limit (QA-V34); M-2 timed 50-repository pages at 3.3–4.5 s against 7.8 s for 100 in the same run ([M-2](uc-02-m1-results.md#m-2-page-size-50-d-049)). Cost stays 1 point per page (⌈N/50⌉ points per listing). Consequences: `ports.ListPageSize = 50`; the S-13 bound is total + 50; A-7's "more nodes than `first`" means more than 50; the PO amends AC-01, AC-32, AC-33 and A-7's AC-12 example (101 → 51 entries).
+
 **Body size.** The current adapter refuses bodies over 1 MiB. A page of 100 repositories whose roots have ~3,000 entries each is roughly 100 × 3,000 × ~40 bytes ≈ 12 MB. Proposal (D-6): a separate cap of **32 MiB** for listing responses only (auth endpoints keep 1 MiB); over the cap → "unexpected response from GitHub", detail "response body too large". Only `name` and `type` are requested per entry to keep pages small.
 
 **Description length (AC-03).** GitHub's docs do not state a maximum. A secondary source reports **350 characters** in the web form ([slategit](https://slategit.com/blog/github-repo-description-character-limit-what-fits)); the API may accept other lengths. Since nothing is truncated, the renderer does not depend on the value. Proposal (D-9): AC-03 tests 350 characters **and** a 2,000-character description; names use GitHub's 100-character maximum as the spec says.
@@ -175,7 +177,7 @@ Per-request timeout stays **30 s** (`http.Client.Timeout`, ADR-0005 item 7); Git
 
 ## 5. GraphQL Query and Adapter (S-15, ADR-0005)
 
-**Request:** `POST https://api.github.com/graphql`, headers `Authorization: Bearer <token>` (only place the token appears), `Content-Type: application/json`, `User-Agent: repops`. Body: `{"query": listQuery, "variables": {"first": 100, "after": null | "<cursor>"}}`, built with `encoding/json` from a struct, never by string concatenation.
+**Request:** `POST https://api.github.com/graphql`, headers `Authorization: Bearer <token>` (only place the token appears), `Content-Type: application/json`, `User-Agent: repops`. Body: `{"query": listQuery, "variables": {"first": 50, "after": null | "<cursor>"}}`, built with `encoding/json` from a struct, never by string concatenation.
 
 ```go
 // listQuery is constant (S-15, AC-38): no value is ever interpolated into it.
@@ -327,7 +329,7 @@ C = CLI end-to-end with fakes; U = core unit; A = adapter (stub); K = contract s
 
 | ACs | Level / location | Slice |
 |---|---|---|
-| 01, 32 | U (`listing_test.go`: 100, 101, 150, 60+90) + C (entry count, call count, cursor recorded) | 2, 3 |
+| 01, 32 | U (`listing_test.go`, page size 50 per D-049: 50, 51, 150 = 3×50, 30+50+50+20) + C (entry count, call count, cursor recorded) | 2, 3 |
 | 02 | C (fixed `Location` UTC−03:00 / UTC) + render unit | 3 |
 | 03, 37 | C + U (`text.IsBlank`, `TrimSpace`; 350 and 2,000-char description, 100-char name) | 2, 3 |
 | 04, 05 | U (`readme_test.go` table) + A (blob/tree/commit mapping, `defaultBranchRef: null`) + C (one case each end-to-end) | 1–3 |
@@ -359,7 +361,7 @@ C = CLI end-to-end with fakes; U = core unit; A = adapter (stub); K = contract s
 2. Record: number of entries returned vs. the REST non-recursive tree count of the same SHA (`GET /repos/.../git/trees/<sha>`), response size, wall time, cost.
 3. Same query with 10 aliases of that tree in one request (worst-case page approximation): size, time, whether a 502/504 or resource-limit error appears.
 
-Outcome feeds D-6 (cap value) and the spec §10 limitation text; it does not change the page size the ACs fix.
+Outcome feeds D-6 (cap value) and the spec §10 limitation text. *Result:* M-1 led to D-049 (page size 50), confirmed by M-2 ([results](uc-02-m1-results.md)).
 
 **AC-30 — read-only live check (machine account; owner approval before the run, D-046).**
 
@@ -395,6 +397,8 @@ M-1 before slice 1 merges; AC-30 after slice 3, each only with owner approval.
 
 **Slice 1 as implemented (2026-12-07):** the GraphQL helper planned as `graphql.go` lives in `listing.go` (one request type only); the port types are in `internal/core/ports/listing.go`; `classify.go` was refactored into shared rate-limit helpers with UC-01 behavior unchanged. **M-1** ([results](uc-02-m1-results.md)) leaves D-6's 32 MiB cap and A-1 unchanged, but found that a page of 100 ordinary repositories with root entries took 5.2–8.7 s against GitHub's 10 s limit: the page size (fixed at 100 by AC-01/AC-33) is raised to the owner before slice 3.
 
+**Slice 2 as implemented (2026-12-07, D-049):** `ports.ListPageSize` = 50 (adapter tests adjusted: `first: 50`, 51 nodes malformed). `internal/core/model` (`RepoSnapshot`), `internal/core/listing` (`ListOwned`, `AnomalyError` with kinds NoCursor, RepeatedCursor, EmptyPage, Duplicate, Bound, InvalidTotal, AllForeign; README matching; ASCII owner check; S-8 order), `auth.ProbeForbidden` + `ErrPermissionRemoved` + `AccessRestrictedError.Undetermined`, `auth.OpList`, `text.IsBlank` and `SafeText.TrimSpace`. QA-V29 (non-403/200 status with secondary-limit text is not a rate limit) and QA-V33 (null, empty and absent cursor → `""` → core `AnomalyNoCursor`) covered. The repeated-cursor check uses every cursor seen (cycles fail too).
+
 ## 10. Risks, Assumptions and Decisions
 
 **Risks and trade-offs**
@@ -428,7 +432,7 @@ M-1 before slice 1 merges; AC-30 after slice 3, each only with owner approval.
 | D-3 | S-11 outcome (P-2) | **S-11 applies with `orderBy: {field: CREATED_AT, direction: ASC}` (AC-34 mandatory); PO records the undocumented tie-break/cursor points as a Known limitation** |
 | D-4 | New package `internal/core/listing` (ADR-0002 item 1 amendment) | **Approve** |
 | D-5 | Port shape: one page per call, root entries returned to core; item 4a probe as `auth.ProbeForbidden` | **Approve** |
-| D-6 | Page size 100 (fixed by ACs); listing body cap 32 MiB (auth keeps 1 MiB) | **Approve; revisit the cap after M-1** |
+| D-6 | Page size 100 (fixed by ACs); listing body cap 32 MiB (auth keeps 1 MiB) | **Approve; revisit the cap after M-1** — *superseded in part by D-049: page size 50; the 32 MiB cap stays* |
 | D-7 | M-1 read-only measurement with `gh api graphql` on public repositories (~5 points), by DEV | **Authorize** before slice 1 is merged |
 | D-8 | Time zone: `cli.Deps.Location`, default `time.Local`; no `TZ` reliance | **Approve** |
 | D-9 | AC-03 "maximum description length": official docs silent; test 350 and 2,000 characters | **Approve; PO/QA confirm the AC reading** |

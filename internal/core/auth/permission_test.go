@@ -264,3 +264,15 @@ func TestUpgradeErrorTexts(t *testing.T) {
 		t.Errorf("AccountMismatchError text = %q", got)
 	}
 }
+
+func TestCheckPermissionForListing(t *testing.T) { // UC-02 S-2, AC-22, AC-23
+	if p, err := CheckPermission(Session{Login: "L", Scopes: []string{"repo"}}, OpList); err != nil || p != PermissionGranted {
+		t.Fatalf("repo only: %v, %v; want granted (no delete permission needed, FR-33)", p, err)
+	}
+	if _, err := CheckPermission(Session{Login: "L", Scopes: []string{"read:org"}}, OpList); !errors.Is(err, ErrInsufficientPermission) {
+		t.Fatalf("without repo: %v, want ErrInsufficientPermission", err)
+	}
+	if OpList.String() != "OpList" {
+		t.Errorf("OpList.String() = %q", OpList.String())
+	}
+}

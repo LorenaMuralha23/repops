@@ -38,9 +38,9 @@ func Sanitize(raw string) SafeText {
 			b.WriteString(`\r`)
 		case r == '\t':
 			b.WriteString(`\t`)
-		case r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f):
+		case isControl(r):
 			fmt.Fprintf(&b, `\x%02x`, r)
-		case unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Zl, r) || unicode.Is(unicode.Zp, r):
+		case isFormatOrSeparator(r):
 			if r > 0xffff {
 				fmt.Fprintf(&b, `\U%08x`, r)
 			} else {
@@ -52,6 +52,35 @@ func Sanitize(raw string) SafeText {
 	}
 	return SafeText{s: b.String()}
 }
+
+// isControl: a C0 or C1 control character, or DEL.
+func isControl(r rune) bool { return r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) }
+
+// isFormatOrSeparator: a Unicode format control (category Cf, e.g. bidi
+// overrides and zero-width characters) or a line/paragraph separator.
+func isFormatOrSeparator(r rune) bool {
+	return unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Zl, r) || unicode.Is(unicode.Zp, r)
+}
+
+// IsBlank reports whether raw (untrusted, not yet sanitized) holds only
+// white space and characters Sanitize neutralizes, i.e. nothing a reader
+// could take as content (UC-02 S-7: "no description"). Invalid UTF-8 is
+// content: Sanitize shows it as U+FFFD.
+func IsBlank(raw string) bool {
+	if !utf8.ValidString(raw) {
+		return false
+	}
+	for _, r := range raw {
+		if !unicode.IsSpace(r) && !isControl(r) && !isFormatOrSeparator(r) {
+			return false
+		}
+	}
+	return true
+}
+
+// TrimSpace returns t without leading and trailing white space (UC-02 S-7).
+// Removing white space keeps every SafeText property.
+func (t SafeText) TrimSpace() SafeText { return SafeText{s: strings.TrimSpace(t.s)} }
 
 // String returns the sanitized text.
 func (t SafeText) String() string { return t.s }

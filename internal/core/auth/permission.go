@@ -19,6 +19,7 @@ type Operation int
 const (
 	OpVisibility Operation = iota + 1 // UC-04: needs "repo"
 	OpDelete                          // UC-05: needs "repo" and "delete_repo" (S-18)
+	OpList                            // UC-02: needs "repo" (S-2); never "delete_repo" (FR-33)
 )
 
 func (o Operation) String() string {
@@ -27,6 +28,8 @@ func (o Operation) String() string {
 		return "OpVisibility"
 	case OpDelete:
 		return "OpDelete"
+	case OpList:
+		return "OpList"
 	default:
 		return "Operation(" + strconv.Itoa(int(o)) + ")"
 	}

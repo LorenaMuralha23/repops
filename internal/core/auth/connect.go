@@ -161,13 +161,20 @@ var (
 // (BR-18, D-037, ADR-0005 item 4a; D-043).
 type AccessRestrictedError struct {
 	Detail text.SafeText // GitHub's sanitized message; may be empty
+	// Undetermined: the ADR-0005 item 4a probe could not tell a global cause
+	// from another one (UC-02 §4.5: "; cause could not be determined").
+	Undetermined bool
 }
 
 func (e *AccessRestrictedError) Error() string {
-	if e.Detail.IsEmpty() {
-		return "access restricted by GitHub"
+	msg := "access restricted by GitHub"
+	if !e.Detail.IsEmpty() {
+		msg += ": " + e.Detail.String()
 	}
-	return "access restricted by GitHub: " + e.Detail.String()
+	if e.Undetermined {
+		msg += "; cause could not be determined"
+	}
+	return msg
 }
 
 // SaveError: the new credential could not be written; nothing was stored and

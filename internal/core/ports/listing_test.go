@@ -49,8 +49,8 @@ func TestEntryKindString(t *testing.T) {
 	}
 }
 
-func TestListPageSize(t *testing.T) { // D-048 (plan D-6); AC-01, AC-33 assume 100
-	if ListPageSize != 100 {
-		t.Fatalf("ListPageSize = %d, want 100", ListPageSize)
+func TestListPageSize(t *testing.T) { // D-049 (QA-V34, M-2): 50 per page
+	if ListPageSize != 50 {
+		t.Fatalf("ListPageSize = %d, want 50", ListPageSize)
 	}
 }
