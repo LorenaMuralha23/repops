@@ -14,7 +14,8 @@ import (
 // This file is the CLI side of three UC-01 capabilities that the repository
 // commands of UC-02, UC-04 and UC-05 call: the guard (spec §4.4), the
 // permission check before a preview (§4.5) and the delete-permission upgrade
-// (§4.6). No command calls them yet (D-040: verified with a fake caller).
+// (§4.6). "repops list" (UC-02) calls the guard and the permission check;
+// the upgrade is still verified with a fake caller only (D-040).
 
 // Messages for the guard, the permission check and the upgrade (spec §6).
 // Kept together for the AC-30 review. Every line states what failed and,

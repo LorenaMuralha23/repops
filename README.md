@@ -2,7 +2,7 @@
 
 **Repository Operations** — an AI-powered CLI for intelligent repository management, automation and documentation.
 
-> **Status: early development.** The MVP scope (bulk repository cleanup) and the architecture (Go CLI) are approved; the first feature is being built. So far only connecting and disconnecting a GitHub account work (`repops login`, `repops logout`) — see [Development](#development) and the [project status](docs/project-status.md).
+> **Status: early development.** The MVP scope (bulk repository cleanup) and the architecture (Go CLI) are approved; the first feature is being built. So far you can connect and disconnect a GitHub account (`repops login`, `repops logout`) and list the repositories you own (`repops list`) — see [Development](#development) and the [project status](docs/project-status.md).
 
 ## What it aims to be
 
@@ -32,14 +32,17 @@ RepOps is also an experiment in **Spec-Driven Development with a team of AI agen
 
 ## Development
 
-> **Status: in development.** The first feature, connecting a GitHub account ([#9](https://github.com/LorenaMuralha23/repops/issues/9)), is being built in slices.
+> **Status: in development.** Connecting a GitHub account ([#9](https://github.com/LorenaMuralha23/repops/issues/9)) is done; listing owned repositories ([#10](https://github.com/LorenaMuralha23/repops/issues/10)) is being built in slices.
 >
 > - `repops login` connects RepOps to your GitHub account with GitHub's device flow. It asks for the `repo` permission, which grants full access to all your public and private repositories. You approve the access on GitHub's own page (`https://github.com/login/device`) with the code RepOps shows. Only enter codes that you started yourself in RepOps. Press Ctrl+C while it waits to cancel; nothing is saved. If you are already connected, it says so and changes nothing.
 > - `repops logout` removes the stored GitHub credential from the system keychain, offline.
+> - `repops list` lists every repository you own: public and private, forks and archived ones included (not organization repositories, and not repositories where you are only a collaborator). It takes no flags. Each repository is one line with its name, visibility, `fork: yes/no`, `archived: yes/no`, `README: yes/no` (a file named `README` or `README.<extension>` at the root of the default branch), the date of the last push in your local time zone (or `never pushed`) and the description (or `no description`); then an empty line and the total. Repositories are sorted by name. An account with none shows `no repositories found`. It reads every page from GitHub before showing anything: if any page fails (network, rate limit, access restricted, credential rejected, unexpected response, Ctrl+C), it shows the reason on stderr and **no list**, because the list would be incomplete, and exits with `1`. It changes nothing on GitHub and needs the `repo` permission.
 >
 > GitHub access tokens expire after about 8 hours. When less than 1 hour is left, RepOps silently renews the token with its refresh token and saves the new pair in the keychain before using it (`repops login` does this too when it checks an existing connection). If GitHub renewed the token but the keychain could not save it, the stored credential no longer works and RepOps asks you to connect again.
 >
-> Built but not yet reachable from a command: the connection check that runs before any repository request, the permission check before a preview, and the one-time request for the `delete_repo` permission before the first deletion. The listing, visibility and delete commands that use them come with the next features.
+> `repops list` runs the connection check and the `repo` permission check first. Built but not yet reachable from a command: the one-time request for the `delete_repo` permission before the first deletion; the visibility and delete commands that use it come with the next features.
+>
+> **`repops list` limitations.** The list is a snapshot: repositories created, deleted or renamed while it is being read may be missing or appear under their old name. Long names and descriptions are never truncated, so lines may wrap on narrow terminals, and wide characters (for example CJK) may misalign the columns. Control and invisible formatting characters in names and descriptions are shown as visible escapes such as `\x1b` or `\u200d` (so emoji joined with U+200D show an escape). A repository whose root GitHub cannot return within its limits makes every listing fail. Validated on Windows only so far ([spec §10](docs/specs/uc-02-list-owned-repositories.md)).
 
 Requirements: Go 1.27.4 or later ([ADR-0001](docs/architecture/adr/0001-language-and-runtime.md)). The only third-party dependency is [`zalando/go-keyring`](https://github.com/zalando/go-keyring) ([ADR-0004](docs/architecture/adr/0004-credential-storage.md), D-041). On Linux, RepOps needs a Secret Service (GNOME Keyring or KWallet); it never stores credentials in files.
 
@@ -60,7 +63,7 @@ go test -tags keychain ./internal/adapters/keychain/
 
 The credential is stored as one keychain entry: service `repops`, account `github.com` (on Windows, the generic credential `repops:github.com`).
 
-**Network and proxies.** RepOps talks only to `https://github.com/login/device/code`, `https://github.com/login/oauth/access_token` and `https://api.github.com/user`, never follows redirects, and gives each request 30 seconds. It honors the standard `HTTPS_PROXY` and `NO_PROXY` environment variables (like `git` and `gh`), so behind a corporate proxy its GitHub traffic goes through that proxy. The proxy only tunnels the connection: TLS certificate verification of github.com is unchanged, so a proxy cannot read or alter the traffic unless your system trusts its certificate. To keep RepOps off a configured proxy, add `github.com,api.github.com` to `NO_PROXY`.
+**Network and proxies.** RepOps talks only to `https://github.com/login/device/code`, `https://github.com/login/oauth/access_token`, `https://api.github.com/user` and `https://api.github.com/graphql` (read-only listing queries), never follows redirects, and gives each request 30 seconds. It honors the standard `HTTPS_PROXY` and `NO_PROXY` environment variables (like `git` and `gh`), so behind a corporate proxy its GitHub traffic goes through that proxy. The proxy only tunnels the connection: TLS certificate verification of github.com is unchanged, so a proxy cannot read or alter the traffic unless your system trusts its certificate. To keep RepOps off a configured proxy, add `github.com,api.github.com` to `NO_PROXY`.
 
 **Known limitation.** RepOps assumes a single process: only one RepOps process should use the credential at a time ([spec §8](docs/specs/uc-01-connect-github-account.md)). Each renewal replaces both tokens, so two processes renewing at once can invalidate each other's tokens; the other process then reports that GitHub rejected the stored credential, and you must run `repops login` again. Tokens that GitHub already issued stay valid until they expire or until you revoke the "RepOps" app at https://github.com/settings/applications; `repops logout` cannot revoke them.
 
