@@ -11,8 +11,10 @@ import (
 
 // Messages for logout (spec §4.7, §6). Kept together for the AC-30 review.
 const (
-	msgLoggedOut    = "Logged out: the GitHub credential was removed from this computer."
-	msgNotConnected = "Not connected: there is no stored GitHub credential, so there is nothing to remove."
+	msgLoggedOut = "Logged out: the GitHub credential was removed from this computer."
+	// msgNotConnected: "no ... was found" rather than "nothing to remove",
+	// because the sweep may still remove stale entries (QA-V09, spec §6).
+	msgNotConnected = "Not connected: no stored GitHub credential was found."
 	// msgRevokeNotice is the FR-32 / D-028 token-validity notice.
 	msgRevokeNotice = `RepOps cannot revoke tokens on GitHub. Tokens already issued stay valid until they expire ` +
 		`or until you revoke the "RepOps" app at https://github.com/settings/applications.`
