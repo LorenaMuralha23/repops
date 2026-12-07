@@ -4,6 +4,7 @@
 - **Amended by D-043, 2026-12-06** (still Approved): rate limit and non-rate-limit 403 at connect and in the guard ([QA-V18](../qa/validation-uc-01-slice-3.md), replaces plan assumption A-4); plan assumptions A-1..A-3 recorded as approved behavior with QA's scope notes; proxy note (QA-V17). Every amended passage is marked "amended by D-043"; new ACs AC-51..AC-57
 - **Amended by D-044, 2026-12-06** (still Approved): rate limit and non-rate-limit 403 during the delete-permission upgrade (§4.6); new ACs AC-58, AC-59. Message-intent wording pass for [QA-V20](../qa/validation-uc-01-slice-4.md) and [QA-V09](../qa/validation-uc-01-slice-2.md) (§6, no behavior change)
 - **Amended by D-045, 2026-12-06** (still Approved): [QA-V28](../qa/validation-uc-01-slice-5.md) DEV points (a) refresh rotated at connect but the write failed, (b) validation failed after a successful refresh and write at connect, (c) upgrade requires both `repo` and `delete_repo` and a rejected new token stops it; new ACs AC-60..AC-63
+- **Amended by D-052, 2026-12-07** (still Approved): "interrupt" in §4.3 and §4.4 also covers SIGTERM and a Windows console close/logoff/shutdown (best effort), exit `1` ([UC-03 plan](../architecture/plans/uc-03-implementation-plan.md) D-5; behavior change to delivered #9). Every amended passage is marked "amended by D-052"
 - **Issue:** [#9](https://github.com/LorenaMuralha23/repops/issues/9)
 - **Date:** 2026-12-06
 - Structure, labels and AC levels: [docs/specs/README.md](README.md)
@@ -117,6 +118,8 @@ RepOps runs validation (§4.4 steps 1–3) on the stored credential first [AD D-
 | Rate limit (primary or secondary) on the device-code request, a poll, or `GET /user` (amended by D-043) | "rate limit reached" naming the step, with the reset time when GitHub provides it (for a secondary limit, the retry-after wait when provided); nothing stored. The flow ends: no waiting for the reset (D-020) and no re-send (D-033). For a poll or the validation, the message adds the S-7 hint "if you already authorized RepOps on GitHub, connect again; no credential was saved" | `1` | [AD D-043], BR-18, NFR-05 (RepOps could not complete the connect: class failure) |
 | `GET /user` returns 403 that is not a rate limit (e.g. SSO enforcement, "Resource not accessible") (amended by D-043) | "access restricted by GitHub", with GitHub's sanitized message; nothing stored; token discarded, never shown | `1` | [AD D-043], BR-18, D-037, ADR-0005 item 4a; NFR-05 |
 
+[AD D-052] Note (amended by D-052, plan D-5): in this section and §4.4, "interrupt" means Ctrl+C or Ctrl+Break **and also** SIGTERM and a Windows console close, logoff or shutdown event (best effort: Windows may end the process after its timeout); each is handled like Ctrl+C, with the row's interrupt message and exit `1`.
+
 [AD D-033] RepOps does not automatically re-send failed requests. Polling at GitHub's interval is part of the flow, not a retry (ADR-0003 item 5).
 
 ### 4.4 Guard before any repository operation
@@ -145,6 +148,8 @@ Called by listing, visibility change and deletion (UC-02, UC-04, UC-05) before a
 | `GET /user` returns 403 that is not a rate limit (amended by D-043) | "access restricted by GitHub", with GitHub's sanitized message; no repository request. `GET /user` is not repository-specific, so the refusal is global (ADR-0005 item 4a), with the same meaning UC-02+ inherit | `1` | [AD D-043], BR-18, D-037; NFR-05 (could not start) |
 
 [AD D-043, plan A-3] An interrupt that arrives after the refresh write has started: the write completes; then the "interrupt between the refresh response and the write" row applies (no repository request; exit code handed to UC-02/UC-03). Amended by D-043.
+
+[AD D-052] Note (amended by D-052, plan D-5): "interrupt" here includes SIGTERM and a Windows console close, logoff or shutdown event (best effort), as in §4.3; exit `1` (D-046).
 
 ### 4.5 Permission check before a preview (FR-33)
 

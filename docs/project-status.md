@@ -6,8 +6,8 @@
 
 | | |
 |---|---|
-| Phase | **MVP implementation** — UC-01 (#9) and UC-02 (#10) delivered; UC-03 (#11) spec approved |
-| Current objective | Plan and implement UC-03 (interactive selection with name filter) from the approved spec |
+| Phase | **MVP implementation** — UC-01 (#9) and UC-02 (#10) delivered; UC-03 (#11) spec and implementation plan approved |
+| Current objective | Implement UC-03 (interactive selection with name filter) in 5 slices per the approved plan (D-052) |
 | Active Issue | #11 UC-03: Select repositories interactively with name filter |
 | Repository | https://github.com/LorenaMuralha23/repops |
 | Board | https://github.com/users/LorenaMuralha23/projects/14 |
@@ -19,7 +19,7 @@
 
 ## In progress
 
-- **#11 UC-03 Select repositories** — spec approved (D-050, D-051): [uc-03](specs/uc-03-select-repositories.md). Next: DEV implementation plan (P-1..P-7) for owner approval.
+- **#11 UC-03 Select repositories** — spec approved (D-050, D-051): [uc-03](specs/uc-03-select-repositories.md); implementation plan approved (D-052): [plan](architecture/plans/uc-03-implementation-plan.md). Next: slice 1 (selection core, no new dependencies). New dependencies arrive in slice 2 (D-1), with a pinned local `govulncheck` run before it merges (D-14).
 
 ## Pending decisions
 
@@ -50,5 +50,5 @@ None.
 - [CLAUDE.md](../CLAUDE.md) · [Workflow](engineering/development-workflow.md) · [Board integration](engineering/github-projects.md) · [Decisions](decisions.md)
 - Product: [Vision (hypotheses)](product/vision.md) · [Discovery](product/discovery.md) · [Reference analysis](product/reference-analysis.md) · [MVP](product/mvp.md) · [Requirements](product/requirements.md) · [Business rules](product/business-rules.md)
 - Specs: [README](specs/README.md) · [UC-01](specs/uc-01-connect-github-account.md) · [UC-02](specs/uc-02-list-owned-repositories.md) · [UC-03](specs/uc-03-select-repositories.md)
-- Architecture: [Proposal](architecture/mvp-architecture-proposal.md) · [ADRs](architecture/adr/) · [Test strategy](architecture/test-strategy.md) · [PoC plan](architecture/poc-plan.md) · [UC-01 plan](architecture/plans/uc-01-implementation-plan.md) · [UC-02 plan](architecture/plans/uc-02-implementation-plan.md)
+- Architecture: [Proposal](architecture/mvp-architecture-proposal.md) · [ADRs](architecture/adr/) · [Test strategy](architecture/test-strategy.md) · [PoC plan](architecture/poc-plan.md) · [UC-01 plan](architecture/plans/uc-01-implementation-plan.md) · [UC-02 plan](architecture/plans/uc-02-implementation-plan.md) · [UC-03 plan](architecture/plans/uc-03-implementation-plan.md)
 - QA: [MVP spec review](qa/spec-review-mvp.md) · [Architecture review](qa/architecture-review-mvp.md) · [UC-01 spec review](qa/spec-review-uc-01.md) · [UC-02 spec review](qa/spec-review-uc-02.md) · [UC-03 spec review](qa/spec-review-uc-03.md) · slice validations and live evidence in `qa/` · [Learning log](learning/learning-log.md)
