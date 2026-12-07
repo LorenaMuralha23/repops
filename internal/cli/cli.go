@@ -33,8 +33,9 @@ const crashMessage = "repops: internal error: RepOps stopped unexpectedly. " +
 // Deps are the adapters the commands use. cmd/repops wires the real ones
 // (ADR-0002); tests pass fakes.
 type Deps struct {
-	Store ports.CredentialStore
-	GOOS  string // selects OS-specific instructions (e.g. manual credential removal)
+	Store   ports.CredentialStore
+	Gateway ports.GitHubGateway // used by login only; logout never touches it (S-13)
+	GOOS    string              // selects OS-specific instructions (e.g. manual credential removal)
 }
 
 // Run executes RepOps with the given arguments (without the program name) and

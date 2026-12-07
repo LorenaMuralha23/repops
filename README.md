@@ -2,7 +2,7 @@
 
 **Repository Operations** — an AI-powered CLI for intelligent repository management, automation and documentation.
 
-> **Status: early development.** The MVP scope (bulk repository cleanup) and the architecture (Go CLI) are approved; the first feature is being built. No user-facing functionality works yet — see [Development](#development) and the [project status](docs/project-status.md).
+> **Status: early development.** The MVP scope (bulk repository cleanup) and the architecture (Go CLI) are approved; the first feature is being built. So far only connecting and disconnecting a GitHub account work (`repops login`, `repops logout`) — see [Development](#development) and the [project status](docs/project-status.md).
 
 ## What it aims to be
 
@@ -32,7 +32,12 @@ RepOps is also an experiment in **Spec-Driven Development with a team of AI agen
 
 ## Development
 
-> **Status: in development.** The first feature, connecting a GitHub account ([#9](https://github.com/LorenaMuralha23/repops/issues/9)), is being built in slices. `repops logout` works: it removes the stored GitHub credential from the system keychain, offline. `repops login` is **not implemented yet**: it exits with code `1` and does nothing.
+> **Status: in development.** The first feature, connecting a GitHub account ([#9](https://github.com/LorenaMuralha23/repops/issues/9)), is being built in slices.
+>
+> - `repops login` connects RepOps to your GitHub account with GitHub's device flow. It asks for the `repo` permission, which grants full access to all your public and private repositories. You approve the access on GitHub's own page (`https://github.com/login/device`) with the code RepOps shows. Only enter codes that you started yourself in RepOps. Press Ctrl+C while it waits to cancel; nothing is saved. If you are already connected, it says so and changes nothing.
+> - `repops logout` removes the stored GitHub credential from the system keychain, offline.
+>
+> Not built yet: refreshing an expiring token before use, the permission check and the delete-permission request (next slice). Until then, a stored credential whose access token expired (about 8 hours after login) is rejected by GitHub, and `repops login` simply connects again.
 
 Requirements: Go 1.27.4 or later ([ADR-0001](docs/architecture/adr/0001-language-and-runtime.md)). The only third-party dependency is [`zalando/go-keyring`](https://github.com/zalando/go-keyring) ([ADR-0004](docs/architecture/adr/0004-credential-storage.md), D-041). On Linux, RepOps needs a Secret Service (GNOME Keyring or KWallet); it never stores credentials in files.
 
@@ -52,6 +57,10 @@ go test -tags keychain ./internal/adapters/keychain/
 ```
 
 The credential is stored as one keychain entry: service `repops`, account `github.com` (on Windows, the generic credential `repops:github.com`).
+
+**Network and proxies.** RepOps talks only to `https://github.com/login/device/code`, `https://github.com/login/oauth/access_token` and `https://api.github.com/user`, never follows redirects, and gives each request 30 seconds. It honors the standard `HTTPS_PROXY` and `NO_PROXY` environment variables (like `git` and `gh`), so behind a corporate proxy its GitHub traffic goes through that proxy. The proxy only tunnels the connection: TLS certificate verification of github.com is unchanged, so a proxy cannot read or alter the traffic unless your system trusts its certificate. To keep RepOps off a configured proxy, add `github.com,api.github.com` to `NO_PROXY`.
+
+**Known limitation.** Only one RepOps process should use the credential at a time ([spec §8](docs/specs/uc-01-connect-github-account.md)). Tokens that GitHub already issued stay valid until they expire or until you revoke the "RepOps" app at https://github.com/settings/applications; `repops logout` cannot revoke them.
 
 Exit codes: `0` success, `1` failure, `2` usage error, `3` partial failure, `4` cancelled ([ADR-0008](docs/architecture/adr/0008-exit-status-codes.md)).
 

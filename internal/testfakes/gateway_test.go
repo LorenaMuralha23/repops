@@ -45,3 +45,42 @@ func TestFakeGatewayCancelledContextRecordsNothing(t *testing.T) { // AC-33 supp
 		t.Fatalf("a cancelled call was recorded or consumed a reply: calls %d, replies left %d", len(g.Calls), len(g.Polls))
 	}
 }
+
+func TestFakeGatewayOnCallHook(t *testing.T) {
+	sentinel := errors.New("in flight")
+	g := StageGateway(ScUserOK)
+	g.OnCall = func(_ context.Context, m string) error {
+		if m != MethodGetUser {
+			t.Errorf("hook saw %s", m)
+		}
+		return sentinel
+	}
+	if _, err := g.GetUser(context.Background(), ports.NewSecret("t")); !errors.Is(err, sentinel) {
+		t.Fatalf("error = %v, want the hook's error", err)
+	}
+	if len(g.Calls) != 1 || len(g.Users) != 1 || g.Calls[0].At.IsZero() {
+		t.Fatalf("calls %d (time set: %v), replies left %d: the request is recorded, the reply kept",
+			len(g.Calls), len(g.Calls) == 1 && !g.Calls[0].At.IsZero(), len(g.Users))
+	}
+	g.OnCall = nil
+	if u, err := g.GetUser(context.Background(), ports.NewSecret("t")); err != nil || u.Login != ContractLogin {
+		t.Fatalf("GetUser = %+v, %v", u, err)
+	}
+}
+
+func TestFakeStoreOnSaveHook(t *testing.T) {
+	s := NewStore()
+	ran := false
+	s.OnSave = func() { ran = true }
+	if err := s.Save(ports.Credential{Login: "L", Access: ports.NewSecret("a")}); err != nil || !ran {
+		t.Fatalf("Save err %v, hook ran %v", err, ran)
+	}
+	s.SaveErr = ports.ErrWriteFailed
+	ran = false
+	if err := s.Save(ports.Credential{Login: "M", Access: ports.NewSecret("b")}); !errors.Is(err, ports.ErrWriteFailed) || !ran {
+		t.Fatalf("Save err %v, hook ran %v", err, ran)
+	}
+	if c, _ := s.Load(); c.Login != "L" {
+		t.Fatal("a failed save changed the entry")
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"time"
 
 	"github.com/LorenaMuralha23/repops/internal/core/ports"
 )
@@ -45,6 +46,7 @@ type GatewayCall struct {
 	Method string
 	Scopes []string     // RequestDeviceCode only
 	Secret ports.Secret // the device code, refresh token or access token sent
+	At     time.Time    // time.Now() when sent (fake time inside a synctest bubble)
 }
 
 // Gateway is a scripted, in-memory ports.GitHubGateway. Like the HTTP
@@ -57,6 +59,13 @@ type Gateway struct {
 	Users       []UserReply
 
 	Calls []GatewayCall
+
+	// OnCall, if set, runs after a request is recorded and before its reply
+	// is taken, as if the request were in flight. It may block (for example
+	// until ctx is done) or cancel the run's context. A non-nil result is
+	// returned instead of the scripted reply, which is then not consumed;
+	// return ctx.Err() to model an interrupted request, like the adapter.
+	OnCall func(ctx context.Context, method string) error
 }
 
 var _ ports.GitHubGateway = (*Gateway)(nil)
@@ -76,7 +85,10 @@ func (g *Gateway) RequestDeviceCode(ctx context.Context, scopes []string) (ports
 	if err := ctx.Err(); err != nil {
 		return ports.DeviceCode{}, err
 	}
-	g.Calls = append(g.Calls, GatewayCall{Method: MethodRequestDeviceCode, Scopes: slices.Clone(scopes)})
+	g.Calls = append(g.Calls, GatewayCall{Method: MethodRequestDeviceCode, Scopes: slices.Clone(scopes), At: time.Now()})
+	if err := g.inFlight(ctx, MethodRequestDeviceCode); err != nil {
+		return ports.DeviceCode{}, err
+	}
 	r, ok := pop(&g.DeviceCodes)
 	if !ok {
 		return ports.DeviceCode{}, ErrUnscripted
@@ -88,7 +100,10 @@ func (g *Gateway) PollDeviceToken(ctx context.Context, code ports.DeviceCode) (p
 	if err := ctx.Err(); err != nil {
 		return ports.PollResult{}, err
 	}
-	g.Calls = append(g.Calls, GatewayCall{Method: MethodPollDeviceToken, Secret: code.DeviceCode})
+	g.Calls = append(g.Calls, GatewayCall{Method: MethodPollDeviceToken, Secret: code.DeviceCode, At: time.Now()})
+	if err := g.inFlight(ctx, MethodPollDeviceToken); err != nil {
+		return ports.PollResult{}, err
+	}
 	r, ok := pop(&g.Polls)
 	if !ok {
 		return ports.PollResult{}, ErrUnscripted
@@ -100,7 +115,10 @@ func (g *Gateway) RefreshToken(ctx context.Context, refresh ports.Secret) (ports
 	if err := ctx.Err(); err != nil {
 		return ports.TokenSet{}, err
 	}
-	g.Calls = append(g.Calls, GatewayCall{Method: MethodRefreshToken, Secret: refresh})
+	g.Calls = append(g.Calls, GatewayCall{Method: MethodRefreshToken, Secret: refresh, At: time.Now()})
+	if err := g.inFlight(ctx, MethodRefreshToken); err != nil {
+		return ports.TokenSet{}, err
+	}
 	r, ok := pop(&g.Refreshes)
 	if !ok {
 		return ports.TokenSet{}, ErrUnscripted
@@ -112,12 +130,22 @@ func (g *Gateway) GetUser(ctx context.Context, access ports.Secret) (ports.User,
 	if err := ctx.Err(); err != nil {
 		return ports.User{}, err
 	}
-	g.Calls = append(g.Calls, GatewayCall{Method: MethodGetUser, Secret: access})
+	g.Calls = append(g.Calls, GatewayCall{Method: MethodGetUser, Secret: access, At: time.Now()})
+	if err := g.inFlight(ctx, MethodGetUser); err != nil {
+		return ports.User{}, err
+	}
 	r, ok := pop(&g.Users)
 	if !ok {
 		return ports.User{}, ErrUnscripted
 	}
 	return r.User, r.Err
+}
+
+func (g *Gateway) inFlight(ctx context.Context, method string) error {
+	if g.OnCall == nil {
+		return nil
+	}
+	return g.OnCall(ctx, method)
 }
 
 func pop[T any](q *[]T) (T, bool) {

@@ -8,6 +8,7 @@ import (
 	"os/signal"
 	"runtime"
 
+	"github.com/LorenaMuralha23/repops/internal/adapters/github"
 	"github.com/LorenaMuralha23/repops/internal/adapters/keychain"
 	"github.com/LorenaMuralha23/repops/internal/cli"
 )
@@ -23,12 +24,13 @@ func main() {
 }
 
 // run wires the production adapters (ADR-0002). Creating the keychain store
-// does not touch the OS keychain; only the commands that need it do.
+// does not touch the OS keychain, and creating the GitHub client makes no
+// request; only the commands that need them do.
 func run(ctx context.Context) int {
 	store, err := keychain.New(keychain.Service)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "repops: internal error: the keychain store could not be set up.")
 		return cli.ExitFailure
 	}
-	return cli.Run(ctx, os.Args[1:], os.Stdout, os.Stderr, cli.Deps{Store: store, GOOS: runtime.GOOS})
+	return cli.Run(ctx, os.Args[1:], os.Stdout, os.Stderr, cli.Deps{Store: store, Gateway: github.New(), GOOS: runtime.GOOS})
 }

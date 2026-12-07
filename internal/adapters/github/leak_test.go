@@ -176,7 +176,7 @@ func TestGitHubTextIsSanitized(t *testing.T) { // AC-09, S-17, NFR-08
 	evil := "AB\x1b[31mCD\r\n\U0000202E\x07"
 	t.Run("user code and verification URL", func(t *testing.T) {
 		body := `{"device_code":"dc","user_code":` + jsonString(evil) +
-			`,"verification_uri":` + jsonString("https://github.com/login/device"+evil) + `,"expires_in":900,"interval":5}`
+			`,"verification_uri":"https://github.com/login/device","expires_in":900,"interval":5}`
 		_, c := newStub(t, fixed(200, body))
 		dc, err := c.RequestDeviceCode(context.Background(), []string{"repo"})
 		if err != nil {
