@@ -33,3 +33,21 @@
 | Cost | Every page cost 1 point, with or without tree entries | Confirms ADR-0005 item 2 |
 
 Raw responses were kept only in the session scratchpad (not in the repository) and contain public data only.
+
+## M-2: Page Size 50 (D-049)
+
+- **Status:** Validated (live, read-only), 2026-12-07. Authorized by D-049 (QA-V34).
+- **How:** same method and target as M-1: `gh api graphql` with development credentials, `user(login: "sindresorhus")` public repositories only, the plan's full field set including `defaultBranchRef … tree { entries { name type } }`, `ownerAffiliations: [OWNER]`, `orderBy: {CREATED_AT, ASC}`; page size and cursor as variables. 6 GraphQL requests, 6 points. No write, no owner or machine-account repository, no token printed. Wall-clock times on the client include ~1.9 s of `gh` start-up and network (M-1 query 1).
+
+| # | Page | Root entries (sum / max) | Bytes | Time | Cost |
+|---|---|---|---|---|---|
+| 1 | 50, repositories 1–50 | 553 / 20 | 35,189 | 3.8 s | 1 |
+| 2 | 50, repositories 51–100 | 534 / 16 | 33,409 | 3.3 s | 1 |
+| 3 | 50, repositories 101–150 | 570 / 15 | 34,761 | 3.9 s | 1 |
+| 4 | 50, repositories 1–50 again | 553 / 20 | 35,189 | 4.5 s | 1 |
+| 5 | 50, repositories 51–100 again | 534 / 16 | 33,409 | 3.7 s | 1 |
+| 6 | **100**, repositories 151–250 (same run, for comparison) | 1,184 / 21 | 71,102 | **7.8 s** | 1 |
+
+No response carried an error; every cursor was 24 characters.
+
+**Result.** Pages of 50 took **3.3–4.5 s** (mean 3.8 s, five samples) against **7.8 s** for a page of 100 in the same run, and against M-1's 8.7 s / 5.2 s. Subtracting the ~1.9 s client overhead, a 50-page needs roughly 1.4–2.6 s at GitHub, against ~6 s for 100: the time scales about linearly with the page size, and 50 leaves a clear margin under GitHub's 10 s limit. The cost stays 1 point per page (an account with N repositories needs ⌈N/50⌉ points). **D-049 confirmed: page size 50.** Roots much larger than these (M-1 query 6) can still exceed the limit; that remains the spec §10 limitation.

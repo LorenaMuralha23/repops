@@ -15,7 +15,7 @@ RepOps needs about 7 GitHub calls. It must never retry a change request (FR-35) 
    | Purpose | Call |
    |---|---|
    | Identity, scopes, owned counts | `GET /user` (`X-OAuth-Scopes`, `public_repos`, `owned_private_repos`) |
-   | Listing (all pages before display, FR-40) | GraphQL `viewer.repositories(ownerAffiliations: OWNER, first: 100)` with `databaseId`, `nameWithOwner`, `visibility`, `isFork`, `isArchived`, `pushedAt`, `description`, and the root tree entries for the README check (FR-06). Measured cost: 1 point per page |
+   | Listing (all pages before display, FR-40) | GraphQL `viewer.repositories(ownerAffiliations: OWNER, first: 50)` with `databaseId`, `nameWithOwner`, `visibility`, `isFork`, `isArchived`, `pushedAt`, `description`, and the root tree entries for the README check (FR-06). Measured cost: 1 point per page *(Page size 50 per D-049, amending the original 100 after the M-1/M-2 timing measurements.)* |
    | Revalidation | `GET /repos/{owner}/{repo}` |
    | 403 scope probe (item 4a for API 403s; ADR-0006 item 7c for git 403s; D-036/D-037; DEV design) | `GET /user` (status, `X-OAuth-Scopes`). For a git 403, the revalidation call follows. Read-only, never retried |
    | Visibility change | `PATCH /repos/{owner}/{repo}` |
