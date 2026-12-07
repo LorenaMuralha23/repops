@@ -74,3 +74,27 @@ func TestSafeTextFormatsAsItsSanitizedValue(t *testing.T) {
 		t.Fatal("zero value or IsEmpty is wrong")
 	}
 }
+
+// UC-03 S-5: IsNeutralized is exactly the set of runes Sanitize escapes, so
+// the filter drops what the view would otherwise show as an escape.
+func TestIsNeutralizedMatchesSanitize(t *testing.T) {
+	for r := rune(0); r <= unicode.MaxRune; r++ {
+		if r >= 0xd800 && r <= 0xdfff { // surrogates are not valid runes in a Go string
+			continue
+		}
+		escaped := Sanitize(string(r)).String() != string(r)
+		if got := IsNeutralized(r); got != escaped {
+			t.Fatalf("IsNeutralized(U+%04X) = %v, but Sanitize escapes it: %v", r, got, escaped)
+		}
+	}
+	for _, r := range []rune{'\t', '\n', '\r', 0x1b, 0x7f, 0x9b, 0x200b, 0x202e, 0x2066, 0xfeff, 0x2028, 0x2029} {
+		if !IsNeutralized(r) {
+			t.Errorf("IsNeutralized(U+%04X) = false, want true", r)
+		}
+	}
+	for _, r := range []rune{' ', 'a', '-', 0xe9, 0x65e5, 0x1f600, 0xa0, 0xe000, 0xfffd} {
+		if IsNeutralized(r) {
+			t.Errorf("IsNeutralized(U+%04X) = true, want false", r)
+		}
+	}
+}
