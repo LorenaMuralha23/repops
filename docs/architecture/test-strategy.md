@@ -19,7 +19,7 @@
 | Integration (git adapter, refs) | Bare clone (`--bare`, D-032; no `refs/pull/*` in the copy), ref comparison (peeled tags, symbolic `HEAD` excluded), mismatch after a new commit, empty repository, temp folder/rename cases (ADR-0006 table), kill mid-clone | Real `git` against local `file://` repositories in temp folders | None |
 | Integration (git adapter, auth and leak), **QA-A02** | See below | Authenticated local smart-HTTP server | None |
 | Integration (keychain) | Store / read / delete / missing keychain → clear error | Real OS keychain on CI (Linux with a D-Bus session + gnome-keyring) | None |
-| TUI | Key messages → selection, counter, filter, no-match, empty-selection block, cancel. Golden output with `teatest` | Model driven directly, no terminal | None |
+| TUI | Key messages → selection, counter, filter, no-match, empty-selection block, cancel. Structural assertions on the rendered view and the raw output byte stream through an in-repo program harness that runs the **production runner** (pipe input, recorded output, fixed window size); no `teatest`, no golden files (amended by D-052, [UC-03 plan](plans/uc-03-implementation-plan.md) D-3) | Model driven through the production runner, no terminal | None |
 | E2E (manual, gated) | Full flows per OS | Real GitHub, **machine account only** | Machine account only |
 
 ## Mandatory Security Tests (D-022)

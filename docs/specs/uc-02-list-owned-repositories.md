@@ -3,6 +3,7 @@
 - **Status: Approved (D-047), 2026-12-07** — all suggestions S-1..S-15 approved; S-11 conditional on DEV P-2 (revision 3; QA findings QA-L01..QA-L18 addressed; OQ-1..OQ-3 decided in D-046)
 - **Amended by D-048, 2026-12-07** (still Approved): implementation plan outcomes ([plan](../architecture/plans/uc-02-implementation-plan.md)): command `repops list`; S-11 condition met (`CREATED_AT` ascending); undocumented tie-break/cursor limitation (D-3); AC-03 reading (D-9); plan assumptions A-1, A-3, A-4, A-5, A-7 recorded as approved behavior (D-11). Every amended passage is marked "amended by D-048"
 - **Amended by D-049, 2026-12-07** (still Approved): listing page size 50 instead of 100; page-size numbers in AC-01, AC-12, AC-32 and AC-33 adjusted. Every amended passage is marked "amended by D-049"
+- **Amended by D-052, 2026-12-07** (still Approved): "interrupt" in §4.6 also covers SIGTERM and a Windows console close/logoff/shutdown (best effort), exit `1` ([UC-03 plan](../architecture/plans/uc-03-implementation-plan.md) D-5; behavior change to delivered #10). Every amended passage is marked "amended by D-052"
 - **Issue:** [#10](https://github.com/LorenaMuralha23/repops/issues/10)
 - **Date:** 2026-12-07
 - Structure, labels and AC levels: [docs/specs/README.md](README.md)
@@ -159,6 +160,8 @@ Every failure message also says that no list is shown because it would be incomp
 ### 4.6 Interruption
 
 [S-10] If the user interrupts during the guard or the listing, RepOps aborts the in-flight request without waiting for its timeout, sends no further request and shows no list. If the interrupt arrives between a refresh response and its write, the write completes first (UC-01 §4.4, AC-35). [AD D-046] Exit `1`.
+
+[AD D-052] Note (amended by D-052, UC-03 plan D-5): "interrupt" means Ctrl+C or Ctrl+Break **and also** SIGTERM and a Windows console close, logoff or shutdown event (best effort: Windows may end the process after its timeout); each is handled like Ctrl+C, with the interrupt message and exit `1`.
 
 ### 4.7 Unexpected internal error
 

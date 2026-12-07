@@ -1,6 +1,7 @@
 # UC-03: Select Repositories Interactively with Name Filter
 
 - **Status: Approved (D-051), 2026-12-07** — all suggestions S-1..S-12 approved, including the optional S-12 (revision 3; QA findings QA-S3-01..QA-S3-22 addressed; OQ-1..OQ-4 decided in D-050)
+- **Amended by D-052, 2026-12-07** (still Approved): implementation plan outcomes ([plan](../architecture/plans/uc-03-implementation-plan.md), [QA plan review](../qa/plan-review-uc-03.md)): plan A-7 recorded as a §10 limitation qualifying §4.11; plan A-8 defines "shipped binary" in AC-27; §2 housekeeping note after plan D-2 (no Lip Gloss). No business rule or other AC changed. Every amended passage is marked "amended by D-052"
 - **Issue:** [#11](https://github.com/LorenaMuralha23/repops/issues/11)
 - **Date:** 2026-12-07
 - Structure, labels and AC levels: [docs/specs/README.md](README.md)
@@ -51,8 +52,8 @@ The user picks one or more of their own repositories from the complete UC-02 lis
 | Requirements | FR-09, FR-10, FR-11, FR-12, FR-13, FR-14 ([requirements.md](../product/requirements.md)); reused through UC-02: FR-03, FR-05, FR-06, FR-08, FR-40 |
 | NFRs | NFR-01, NFR-02, NFR-03, NFR-04, NFR-05, NFR-08, NFR-09, NFR-10, NFR-11, NFR-12 |
 | Business rules | BR-02; BR-04 (source of FR-14 only; confirmation is UC-04/UC-05); BR-15; BR-17 (stable identifier carried to the confirmed set) ([business-rules.md](../product/business-rules.md)) |
-| Decisions | D-017, D-018, D-019, D-024 and D-035 (crash and report boundary; abrupt termination outside the guarantee), D-025, D-026, D-027 (ADR-0007), D-039 and D-046 (interrupt precedents), D-047, D-048, D-049, **D-050** (OQ-1..OQ-4 of this spec) |
-| Architecture (constraints) | [ADR-0007](../architecture/adr/0007-interactive-selection-ui.md) (custom Bubble Tea + Lip Gloss model; sanitize at the model boundary; strip control characters from filter input; clip lines so the counter never scrolls away; select by stable ID; detect a missing TTY and fail clearly); [ADR-0008](../architecture/adr/0008-exit-status-codes.md); [PoC-1 results](../architecture/poc-plan.md#poc-1-results) |
+| Decisions | D-017, D-018, D-019, D-024 and D-035 (crash and report boundary; abrupt termination outside the guarantee), D-025, D-026, D-027 (ADR-0007), D-039 and D-046 (interrupt precedents), D-047, D-048, D-049, **D-050** (OQ-1..OQ-4 of this spec), D-052 (implementation plan amendments) |
+| Architecture (constraints) | [ADR-0007](../architecture/adr/0007-interactive-selection-ui.md) (custom Bubble Tea + Lip Gloss model; sanitize at the model boundary; strip control characters from filter input; clip lines so the counter never scrolls away; select by stable ID; detect a missing TTY and fail clearly). Housekeeping note, amended by D-052 (plan D-2): the model is a custom Bubble Tea model **without Lip Gloss**; the view is plain text and RepOps' own copy in it is ASCII-only; the ADR-0007 constraints above are unchanged; [ADR-0008](../architecture/adr/0008-exit-status-codes.md); [PoC-1 results](../architecture/poc-plan.md#poc-1-results) |
 | Spec dependency | [UC-02](uc-02-list-owned-repositories.md) §3, §4.1–§4.7, §12; [UC-01](uc-01-connect-github-account.md) S-16 (secrets never in crash output) |
 | QA | [UC-03 spec review](../qa/spec-review-uc-03.md): QA-S3-01..QA-S3-15 |
 
@@ -185,6 +186,8 @@ UC-03 never re-resolves the set by name and never adds to it. The set is a snaps
 - RepOps shows **only** its short error: **no panic value, no stack trace, no file created** (in the working directory or elsewhere), whatever the environment, including debug variables of the UI library (e.g. `TEA_DEBUG`). The UI library's own panic output is suppressed and RepOps' handler is the only one (mechanism by DEV, P-7);
 - no set handed off or printed, no report; exit `1`.
 
+[AD D-052] Qualification (amended by D-052, plan A-7): this guarantee covers RepOps code and the view's update, render and background work run by RepOps; a panic inside the UI library's own goroutines is outside RepOps' handler (§10).
+
 ### 4.12 Standalone command
 
 [AD D-050] UC-03 ships its own command (name and syntax per DEV, P-1): guard → listing → selection view. It is read-only and is kept after UC-04/UC-05 exist. [S-1] On continue with ≥1 selected, after the terminal is restored, it prints to standard output the selected names, **full and never clipped**, sanitized, one per line in display order, then the count (intent: "1 repository selected" / "N repositories selected"); identifiers are not printed; exit `0`. All other endings follow §4.6. UC-04/UC-05 call **the same** selection step and receive the set (§4.9) instead of printing it.
@@ -287,7 +290,7 @@ Offline ACs use: the UC-02 fakes (gateway, credential store, fixed time zone, se
   7. Esc (twice when a filter is active) and, separately, the Ctrl+C key: prompt back, cursor visible, typed input echoes, [S-10] arrow keys and paste work normally in the shell, no leftover colors, previous scrollback back, cancel message, exit `4` (`$LASTEXITCODE` / `%ERRORLEVEL%`).
   8. [S-1] Select 2 and continue: both full names printed, exit `0`.
   9. [S-9] Redirected input (`< nul`), output to a file (`> out.txt`) and piped output (`| more`): the clear message on standard error, exit `1`, no hang, terminal not left in raw mode. Git Bash/mintty: record whether the view works or the clear message appears; never a hang.
-- **AC-27** (D-050, FR-09, FR-14; **live**, machine account only, read-only, owner approval before the run, D-026) On the **shipped binary**, connected as the machine account: the view shows the same names as `repops list`; selecting 2 and continuing [S-1] prints them, exit `0`; a second run cancelled with Ctrl+C exits `4`. Nothing is changed on GitHub. This is the only check on the shipped binary against real GitHub.
+- **AC-27** (D-050, FR-09, FR-14; **live**, machine account only, read-only, owner approval before the run, D-026) On the **shipped binary**, connected as the machine account: the view shows the same names as `repops list`; selecting 2 and continuing [S-1] prints them, exit `0`; a second run cancelled with Ctrl+C exits `4`. Nothing is changed on GitHub. This is the only check on the shipped binary against real GitHub. [AD D-052] (amended by D-052, plan A-8) Until a release pipeline exists, the "shipped binary" is a build of `./cmd/repops` at the checked commit, with `GOTOOLCHAIN=local` and no build tags.
 
 ## 8. Edge Cases
 
@@ -319,6 +322,7 @@ Offline ACs use: the UC-02 fakes (gateway, credential store, fixed time zone, se
 - [AD D-025] Validated on Windows only until CI exists; real-terminal checks (AC-25) cover Windows terminals only. Git Bash/mintty is likely refused as "not a terminal" (clear message, exit `1`).
 - [AD D-035] A forced kill, terminal hang-up or closed window may leave the terminal unrestored and the exit code undefined; RepOps cannot act in that case. After a Windows console close, logoff or shutdown, Windows ends the process after its timeout, so exit `4` is best effort (§5).
 - [S-4] Signal endings are verified with real signals only partly: real Ctrl+Break on Windows only when the test run has a console (otherwise skipped, "not verified"); real SIGINT/SIGTERM on Linux/macOS only once CI exists; console close, logoff and shutdown are never sent by a test (AC-14 matrix).
+- [AD D-052] (amended by D-052, plan A-7; owner-approved) A panic inside the UI library's own goroutines (not RepOps code, e.g. its renderer ticker or input reader) is outside RepOps' handler; Go prints it and exits `2`. This qualifies the §4.11 guarantee ("whatever the environment"). These goroutines only process RepOps' sanitized view text and terminal input.
 - Screen readers and accessibility of the interactive view are not addressed in the MVP.
 - No progress indicator during the listing (UC-02 §10).
 
