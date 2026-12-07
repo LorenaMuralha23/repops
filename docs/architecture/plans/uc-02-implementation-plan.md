@@ -365,6 +365,8 @@ Outcome feeds D-6 (cap value) and the spec §10 limitation text. *Result:* M-1 l
 
 **AC-30 — read-only live check (machine account; owner approval before the run, D-046).**
 
+> **Superseded (QA-V42, 2026-12-07):** the procedure below has defects (outputs written inside the repository, substring README check, no leak scan, possible reuse of another account's connection, informal comparison). Use the **corrected procedure in [`docs/qa/validation-uc-02-slice-3.md`](../../qa/validation-uc-02-slice-3.md)** (temporary folder outside the repository, forced logout/login with `repo` only, exact name comparison, field-based README check, `gh[opsur]_`/`github_pat_`/`Bearer` leak scan, evidence recorded as counts and pass/fail only).
+
 Preconditions (owner): browser signed in **as the machine account** (verified, D-026); the account's Repositories tab shows its private repositories too (or it has none) — otherwise stop and tell the PO; two fixture repositories exist, one with a root README and one without (if missing, creating them is a separate write step with its own approval); the owner notes every repository **name** on the tab and the count.
 
 Steps (PowerShell, repository root):
@@ -398,6 +400,8 @@ M-1 before slice 1 merges; AC-30 after slice 3, each only with owner approval.
 **Slice 1 as implemented (2026-12-07):** the GraphQL helper planned as `graphql.go` lives in `listing.go` (one request type only); the port types are in `internal/core/ports/listing.go`; `classify.go` was refactored into shared rate-limit helpers with UC-01 behavior unchanged. **M-1** ([results](uc-02-m1-results.md)) leaves D-6's 32 MiB cap and A-1 unchanged, but found that a page of 100 ordinary repositories with root entries took 5.2–8.7 s against GitHub's 10 s limit: the page size (fixed at 100 by AC-01/AC-33) is raised to the owner before slice 3.
 
 **Slice 2 as implemented (2026-12-07, D-049):** `ports.ListPageSize` = 50 (adapter tests adjusted: `first: 50`, 51 nodes malformed). `internal/core/model` (`RepoSnapshot`), `internal/core/listing` (`ListOwned`, `AnomalyError` with kinds NoCursor, RepeatedCursor, EmptyPage, Duplicate, Bound, InvalidTotal, AllForeign; README matching; ASCII owner check; S-8 order), `auth.ProbeForbidden` + `ErrPermissionRemoved` + `AccessRestrictedError.Undetermined`, `auth.OpList`, `text.IsBlank` and `SafeText.TrimSpace`. QA-V29 (non-403/200 status with secondary-limit text is not a rate limit) and QA-V33 (null, empty and absent cursor → `""` → core `AnomalyNoCursor`) covered. The repeated-cursor check uses every cursor seen (cycles fail too).
+
+**Slice 3 as implemented (2026-12-07):** `repops list` in `internal/cli/list.go`; the renderer planned as `list_render.go` lives in the same file (one small renderer, no other caller). `cli.Deps.Location` (nil → `time.Local`); `cmd/repops/main.go` unchanged. Message catalogue as §7, with two wording details: the reason line for any `*ports.UnexpectedError` (5xx included) reads "unexpected response from GitHub during the repository listing (HTTP n): detail", and the what-to-do line after a rejected credential or a removed permission is `Run "repops login" to connect again, then try again.` An unknown error is shown as "unexpected response from GitHub" without its text. Listing interrupt: "Interrupted before the listing was complete." End-to-end tests in `cli/list_test.go` and `cli/list_guard_test.go`; QA-V35 (AC-33 40+40+40+30) added to the core and CLI tests. AC-30 prepared (§8.2), not run.
 
 ## 10. Risks, Assumptions and Decisions
 

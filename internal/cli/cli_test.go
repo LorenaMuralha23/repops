@@ -31,7 +31,9 @@ func TestHelpExitsZeroOnStdout(t *testing.T) {
 		{"-help"},
 		{"help", "login"},
 		{"help", "logout"},
+		{"help", "list"},
 		{"login", "-h"},
+		{"list", "-h"},
 		{"logout", "--help"},
 	}
 	for _, args := range cases {
@@ -52,7 +54,7 @@ func TestHelpExitsZeroOnStdout(t *testing.T) {
 
 func TestTopLevelHelpListsCommands(t *testing.T) {
 	_, stdout, _ := runCLI(t, defaultCommands(testDeps()), "help")
-	for _, want := range []string{"Usage:", "repops <command>", "login", "logout", "help", `repops help <command>`} {
+	for _, want := range []string{"Usage:", "repops <command>", "login", "logout", "list", "help", `repops help <command>`} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("top-level help does not contain %q:\n%s", want, stdout)
 		}

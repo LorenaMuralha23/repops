@@ -10,6 +10,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/LorenaMuralha23/repops/internal/core/ports"
@@ -34,8 +35,12 @@ const crashMessage = "repops: internal error: RepOps stopped unexpectedly. " +
 // (ADR-0002); tests pass fakes.
 type Deps struct {
 	Store   ports.CredentialStore
-	Gateway ports.GitHubGateway // used by login only; logout never touches it (S-13)
+	Gateway ports.GitHubGateway // used by login and list; logout never touches it (S-13)
 	GOOS    string              // selects OS-specific instructions (e.g. manual credential removal)
+	// Location is the local time zone for dates shown by list (UC-02 FR-06,
+	// P-4); nil means time.Local. Tests inject a fixed zone because Go on
+	// Windows ignores TZ.
+	Location *time.Location
 }
 
 // Run executes RepOps with the given arguments (without the program name) and

@@ -88,6 +88,7 @@ func TestListOwnedReadsEveryPage(t *testing.T) { // AC-01, AC-32, AC-09, FR-05, 
 		{"50 in one page", 50, []int{50}, []string{""}},
 		{"51 over two pages", 51, []int{50, 1}, []string{"", "c1"}},
 		{"short non-last pages continue (AC-32)", 150, []int{30, 50, 50, 20}, []string{"", "c1", "c2", "c3"}},
+		{"total 150 as 40+40+40+30 (AC-33, QA-V35)", 150, []int{40, 40, 40, 30}, []string{"", "c1", "c2", "c3"}},
 		{"empty account (AC-09)", 0, []int{0}, []string{""}},
 	}
 	for _, tc := range cases {
