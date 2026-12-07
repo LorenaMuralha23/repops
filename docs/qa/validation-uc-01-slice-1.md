@@ -61,8 +61,8 @@ stdout and stderr are cleanly separated: help only on stdout; every error and us
 **Untrusted input in error messages (NFR-08 spirit).** Arguments passed with real control characters from PowerShell:
 
 ```
-arg U+0061 U+202E U+0062        -> repops: unknown command "a‮b"
-login -x<U+202E>y               -> repops login: flag provided but not defined: -x‮y
+arg U+0061 U+202E U+0062        -> repops: unknown command "a\u202eb"
+login -x<U+202E>y               -> repops login: flag provided but not defined: -x\u202ey
 login --a<U+009B>b              -> repops login: flag provided but not defined: -a\u009bb
 x<ESC>[2Jy                      -> repops: unknown command "x\x1b[2Jy"
 contains raw U+202E/U+009B/ESC: False (all four)

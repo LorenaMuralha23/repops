@@ -132,7 +132,7 @@ Mutations: A1 (skip the sweep when not found), A2 (delete despite an unavailable
 |---|---|---|
 | QA-V01 `escape()` untested | Closed | `TestFlagErrorEscapesControlCharacters`; slice-1 mutation M5 now **killed** |
 | QA-V02 `<cmd> -h` content | Closed | `TestCommandHelpFlagEqualsHelpCommand` (byte-equal to `help <cmd>`); M3 now **killed** |
-| QA-V03 C1/bidi/exit code | Closed | Fixture `\x1b \r \u009b ‮`, exit `2`, escaped forms asserted; M4 (quote raw) **killed** |
+| QA-V03 C1/bidi/exit code | Closed | Fixture `\x1b \r \u009b \u202e`, exit `2`, escaped forms asserted; M4 (quote raw) **killed** |
 | QA-V04 `help -h` | Accepted | `help -h`/`--help`/`-help` → top-level help, exit `0`, consistent with `repops -h`; `help -x` stays usage `2`; pinned by `TestHelpHelpFlagShowsTopLevelHelp` (mutation M7 killed) |
 | QA-V07 ADR-0004 item 2 "Proposed" | Mostly closed | Item 2 no longer says "Proposed"; the "Recommendation (…, pending owner approval)" line in the PoC-2 section still does (QA-V11) |
 
