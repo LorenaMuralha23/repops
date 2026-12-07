@@ -629,3 +629,141 @@ func TestNoPollExactlyAtTheDeadline(t *testing.T) { // AC-03 boundary
 		}
 	})
 }
+
+// QA-V22: connect validates a stored entry with the guard's refresh.
+func TestConnectRefreshesNearExpiry(t *testing.T) { // AC-13 (connect), AC-10
+	synctest.Test(t, func(t *testing.T) {
+		store, gw, ui := testfakes.NewStore(), &testfakes.Gateway{}, &events{}
+		store.Put(testfakes.StoreAccount, expiringIn("L", 30*time.Minute))
+		gw.Refreshes = []testfakes.TokenReply{refreshed()}
+		gw.Users = []testfakes.UserReply{userReply("L", "repo")}
+		res, err := Connect(context.Background(), store, gw, ui)
+		if err != nil || res != (ConnectResult{Outcome: AlreadyConnected, Login: "L"}) {
+			t.Fatalf("Connect() = %+v, %v; want already connected", res, err)
+		}
+		if want := []string{testfakes.MethodRefreshToken, testfakes.MethodGetUser}; !slices.Equal(methods(gw), want) ||
+			gw.Calls[1].Secret.Reveal() != refreshedAccess {
+			t.Fatalf("requests = %v, want refresh then GET /user with the new token", methods(gw))
+		}
+		if store.SaveCalls != 1 || len(ui.log) != 0 {
+			t.Fatalf("saves %d (want 1), UI %v", store.SaveCalls, ui.log)
+		}
+		assertStored(t, store, "L", refreshedAccess)
+	})
+}
+
+func TestConnectRefreshRejectedReconnects(t *testing.T) { // AC-11 via a rejected refresh (§4.2)
+	synctest.Test(t, func(t *testing.T) {
+		store, gw, ui := testfakes.NewStore(), &testfakes.Gateway{}, &events{}
+		store.Put(testfakes.StoreAccount, expiringIn("L", 30*time.Minute))
+		gw.Refreshes = []testfakes.TokenReply{{Err: ports.ErrRejected}}
+		grantFlow(gw, "L", "repo")
+		res, err := Connect(context.Background(), store, gw, ui)
+		if err != nil || res != (ConnectResult{Outcome: Connected, Login: "L"}) {
+			t.Fatalf("Connect() = %+v, %v", res, err)
+		}
+		if ui.log[0] != fmt.Sprintf("reconnecting:%v:L", StoredRejected) {
+			t.Fatalf("UI = %v, want the rejected-credential notice first", ui.log)
+		}
+		want := []string{testfakes.MethodRefreshToken, testfakes.MethodRequestDeviceCode, testfakes.MethodPollDeviceToken, testfakes.MethodGetUser}
+		if !slices.Equal(methods(gw), want) {
+			t.Fatalf("requests = %v, want %v (no GET /user with the old token)", methods(gw), want)
+		}
+		assertStored(t, store, "L", newAccess)
+	})
+}
+
+func TestConnectRefreshFailureContinues(t *testing.T) { // AC-56 (connect), A-2
+	for _, f := range []error{
+		&ports.NetworkError{Step: ports.StepRefresh},
+		&ports.UnexpectedError{Step: ports.StepRefresh, Status: 500},
+		&ports.UnexpectedError{Step: ports.StepRefresh, Status: 200, Detail: text.Sanitize("malformed response body")},
+		&ports.UnexpectedError{Step: ports.StepRefresh, Status: 307},
+		&ports.RateLimitError{Step: ports.StepRefresh},
+	} {
+		t.Run(f.Error(), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				store, gw := testfakes.NewStore(), &testfakes.Gateway{}
+				store.Put(testfakes.StoreAccount, expiringIn("L", 30*time.Minute))
+				gw.Refreshes = []testfakes.TokenReply{{Err: f}}
+				gw.Users = []testfakes.UserReply{userReply("L", "repo")}
+				res, err := Connect(context.Background(), store, gw, &events{})
+				if err != nil || res.Outcome != AlreadyConnected {
+					t.Fatalf("Connect() = %+v, %v", res, err)
+				}
+				if gw.Calls[1].Secret.Reveal() != oldAccess || store.SaveCalls != 0 {
+					t.Fatal("GET /user did not use the current token, or the store was written")
+				}
+				assertStored(t, store, "L", oldAccess)
+			})
+		})
+	}
+}
+
+func TestConnectRefreshSaveFails(t *testing.T) { // AC-15 at connect (ADR-0003 item 6)
+	synctest.Test(t, func(t *testing.T) {
+		store, gw, ui := testfakes.NewStore(), &testfakes.Gateway{}, &events{}
+		store.Put(testfakes.StoreAccount, expiringIn("L", 30*time.Minute))
+		store.SaveErr = ports.ErrWriteFailed
+		gw.Refreshes = []testfakes.TokenReply{refreshed()}
+		grantFlow(gw, "L", "repo")
+		_, err := Connect(context.Background(), store, gw, ui)
+		var rs *RefreshSaveError
+		if !errors.As(err, &rs) {
+			t.Fatalf("error = %v, want RefreshSaveError", err)
+		}
+		assertStage(t, err, StageStoredValidation)
+		if len(gw.Calls) != 1 || len(ui.log) != 0 {
+			t.Fatalf("requests %v, UI %v: nothing may follow the failed write", methods(gw), ui.log)
+		}
+	})
+}
+
+func TestConnectFailureAfterRenewalSaysSo(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store, gw := testfakes.NewStore(), &testfakes.Gateway{}
+		store.Put(testfakes.StoreAccount, expiringIn("L", 30*time.Minute))
+		gw.Refreshes = []testfakes.TokenReply{refreshed()}
+		gw.Users = []testfakes.UserReply{{Err: &ports.NetworkError{Step: ports.StepValidation}}}
+		_, err := Connect(context.Background(), store, gw, &events{})
+		var ce *ConnectError
+		if !errors.As(err, &ce) || ce.Stage != StageStoredValidation || !ce.StoredRenewed {
+			t.Fatalf("error = %#v, want a stored-validation failure that reports the renewal", err)
+		}
+		assertStored(t, store, "L", refreshedAccess)
+	})
+	synctest.Test(t, func(t *testing.T) {
+		store, gw := testfakes.NewStore(), &testfakes.Gateway{}
+		store.Put(testfakes.StoreAccount, storedFor("L"))
+		gw.Users = []testfakes.UserReply{{Err: &ports.NetworkError{Step: ports.StepValidation}}}
+		_, err := Connect(context.Background(), store, gw, &events{})
+		var ce *ConnectError
+		if !errors.As(err, &ce) || ce.StoredRenewed {
+			t.Fatalf("error = %#v, want StoredRenewed=false without a refresh", err)
+		}
+	})
+}
+
+func TestStoredRejectionAfterInterrupt(t *testing.T) { // QA-V21 (C12b)
+	synctest.Test(t, func(t *testing.T) {
+		store, gw, ui := testfakes.NewStore(), &testfakes.Gateway{}, &events{}
+		store.Put(testfakes.StoreAccount, storedFor("L"))
+		grantFlow(gw, "L", "repo")
+		ctx, cancel := context.WithCancel(context.Background())
+		gw.OnCall = func(_ context.Context, m string) error {
+			if m == testfakes.MethodGetUser {
+				cancel()
+				return ports.ErrRejected // the 401 arrives after the interrupt
+			}
+			return nil
+		}
+		_, err := Connect(ctx, store, gw, ui)
+		if !errors.Is(err, ErrInterrupted) {
+			t.Fatalf("error = %v, want ErrInterrupted", err)
+		}
+		if len(ui.log) != 0 || len(gw.Calls) != 1 {
+			t.Fatalf("UI %v, requests %v: no reconnect may start after the interrupt", ui.log, methods(gw))
+		}
+		assertStored(t, store, "L", oldAccess)
+	})
+}

@@ -68,6 +68,9 @@ func TestDeviceCodeClassification(t *testing.T) { // P-5 rows "Device code", AC-
 		{"URL with an inner space", 200, `{` + ok + `,"verification_uri":"https://github.com/login/device https://evil.example/"}`, want{unexpected: 200, detail: "verification URL"}},
 		{"URL with a backslash", 200, `{` + ok + `,"verification_uri":` + jsonString("https://github.com/\\evil.example") + `}`, want{unexpected: 200, detail: "verification URL"}},
 		{"URL with bidi override", 200, `{` + ok + `,"verification_uri":` + jsonString("https://github.com/login/\U0000202Edevice") + `}`, want{unexpected: 200, detail: "verification URL"}},
+		// QA-V21 (A05): JSON decoding turns an invalid byte into U+FFFD.
+		{"URL with an invalid UTF-8 byte", 200, `{` + ok + `,"verification_uri":"https://github.com/login/dev` + "\xff" + `ice"}`, want{unexpected: 200, detail: "verification URL"}},
+		{"URL with an escaped U+FFFD", 200, `{` + ok + `,"verification_uri":"https://github.com/login/dev�ice"}`, want{unexpected: 200, detail: "verification URL"}},
 		{"URL with a percent-encoded host trick", 200, `{` + ok + `,"verification_uri":"https://github.com/%zz"}`, want{unexpected: 200, detail: "verification URL"}},
 		{"missing user code", 200, `{"device_code":"dc","verification_uri":"https://github.com/login/device","expires_in":900,"interval":5}`, want{unexpected: 200, detail: "incomplete"}},
 		{"missing interval", 200, `{"device_code":"dc","user_code":"AB","verification_uri":"https://github.com/login/device","expires_in":900}`, want{unexpected: 200, detail: "incomplete"}},

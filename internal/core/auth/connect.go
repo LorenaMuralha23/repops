@@ -126,7 +126,7 @@ func (s Stage) MayHaveAuthorized() bool { return s == StagePoll || s == StageVal
 
 // ConnectError is every error Connect returns: the stage plus the cause.
 // The cause is one of: ErrInterrupted, ErrInsufficientPermission,
-// *AccessRestrictedError, *SaveError, or a port error (ports.ErrDenied,
+// *AccessRestrictedError, *SaveError, *RefreshSaveError, or a port error (ports.ErrDenied,
 // ports.ErrExpired, ports.ErrRejected, *ports.NetworkError,
 // *ports.RateLimitError, *ports.UnexpectedError, *ports.UnavailableError,
 // ports.ErrAccessRefused, or another credential-store error). No cause
@@ -134,6 +134,10 @@ func (s Stage) MayHaveAuthorized() bool { return s == StagePoll || s == StageVal
 type ConnectError struct {
 	Stage Stage
 	Err   error
+	// StoredRenewed: during stored validation, a refreshed pair was written
+	// before the failure, so the entry was renewed (same account, new
+	// tokens) rather than left unchanged.
+	StoredRenewed bool
 }
 
 func (e *ConnectError) Error() string { return e.Err.Error() }
@@ -179,10 +183,10 @@ func (e *SaveError) Unwrap() error { return e.Cause }
 // completes and Connect reports success (A-3, D-043). Requests are never
 // re-sent: a failed poll ends the flow (S-7, D-033).
 //
-// Boundary (slice 4): validating a stored entry is GET /user only. The
-// refresh of a near-expiry token (§4.4 step 2) arrives with the guard in
-// slice 5 and plugs into validateStored; until then an expired stored token
-// is rejected by GitHub and Connect runs a new device flow (S-3 path).
+// Validating a stored entry includes the guard's near-expiry refresh
+// (QA-V22): a rejected refresh replaces the entry (S-3); a refresh whose
+// new pair cannot be written ends Connect with *RefreshSaveError, because
+// the stored credential no longer works (ADR-0003 item 6).
 func Connect(ctx context.Context, store ports.CredentialStore, gw ports.GitHubGateway, ui ConnectUI) (ConnectResult, error) {
 	fail := func(stage Stage, err error) (ConnectResult, error) {
 		return ConnectResult{}, &ConnectError{Stage: stage, Err: err}
@@ -191,9 +195,9 @@ func Connect(ctx context.Context, store ports.CredentialStore, gw ports.GitHubGa
 	previous := ""
 	switch stored, err := store.Load(); {
 	case err == nil:
-		res, reason, err := validateStored(ctx, store, gw, stored)
+		res, reason, renewed, err := validateStored(ctx, store, gw, stored)
 		if err != nil {
-			return fail(StageStoredValidation, err)
+			return ConnectResult{}, &ConnectError{Stage: StageStoredValidation, Err: err, StoredRenewed: renewed}
 		}
 		if reason == 0 {
 			return res, nil
@@ -247,28 +251,31 @@ func Connect(ctx context.Context, store ports.CredentialStore, gw ports.GitHubGa
 	return ConnectResult{Outcome: Connected, Login: user.Login}, nil
 }
 
-// validateStored checks a stored credential with GET /user (§4.2). It
-// returns either an AlreadyConnected result, a reason to replace the entry,
-// or an error that ends Connect with the entry unchanged.
+// validateStored runs validation on a stored credential (§4.2 = §4.4 steps
+// 1-3): the same near-expiry refresh as the guard (QA-V22), then GET /user.
+// It returns either an AlreadyConnected result, a reason to replace the
+// entry, or an error that ends Connect. renewed reports whether a refreshed
+// pair was stored, so a later failure does not claim the entry is unchanged.
 func validateStored(ctx context.Context, store ports.CredentialStore, gw ports.GitHubGateway,
-	stored ports.Credential) (ConnectResult, ReconnectReason, error) {
-	user, err := gw.GetUser(ctx, stored.Access)
+	stored ports.Credential) (res ConnectResult, reason ReconnectReason, renewed bool, err error) {
+	cred, renewed, err := refreshIfNearExpiry(ctx, store, gw, stored)
+	switch {
+	case errors.Is(err, ports.ErrRejected):
+		return ConnectResult{}, StoredRejected, false, nil
+	case err != nil:
+		return ConnectResult{}, 0, renewed, err
+	}
+	user, err := gw.GetUser(ctx, cred.Access)
 	switch {
 	case errors.Is(err, ports.ErrRejected) && ctx.Err() == nil:
-		return ConnectResult{}, StoredRejected, nil
+		return ConnectResult{}, StoredRejected, renewed, nil
 	case err != nil:
-		return ConnectResult{}, 0, validationError(ctx, err)
+		return ConnectResult{}, 0, renewed, validationError(ctx, err)
 	case !slices.Contains(user.Scopes, ScopeRepo):
-		return ConnectResult{}, StoredLacksRepo, nil
+		return ConnectResult{}, StoredLacksRepo, renewed, nil
 	}
-	if user.Login != stored.Login {
-		// Renamed login (S-15): re-key with the same tokens. If the write
-		// fails, only the stored login field stays stale (A-1, AC-55).
-		renamed := stored
-		renamed.Login = user.Login
-		_ = store.Save(renamed)
-	}
-	return ConnectResult{Outcome: AlreadyConnected, Login: user.Login}, 0, nil
+	rekey(store, cred, user.Login)
+	return ConnectResult{Outcome: AlreadyConnected, Login: user.Login}, 0, renewed, nil
 }
 
 // validationError maps a GET /user failure: an interrupt, a non-rate-limit

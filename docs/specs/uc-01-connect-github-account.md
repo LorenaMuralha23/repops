@@ -2,6 +2,7 @@
 
 - **Status: Approved (D-040), 2026-12-06** — all suggestions S-1..S-19 approved (revision 3: QA findings [QA-S01..QA-S22](../qa/spec-review-uc-01.md) addressed; OQ-1..OQ-3 decided in D-039)
 - **Amended by D-043, 2026-12-06** (still Approved): rate limit and non-rate-limit 403 at connect and in the guard ([QA-V18](../qa/validation-uc-01-slice-3.md), replaces plan assumption A-4); plan assumptions A-1..A-3 recorded as approved behavior with QA's scope notes; proxy note (QA-V17). Every amended passage is marked "amended by D-043"; new ACs AC-51..AC-57
+- **Amended by D-044, 2026-12-06** (still Approved): rate limit and non-rate-limit 403 during the delete-permission upgrade (§4.6); new ACs AC-58, AC-59. Message-intent wording pass for [QA-V20](../qa/validation-uc-01-slice-4.md) and [QA-V09](../qa/validation-uc-01-slice-2.md) (§6, no behavior change)
 - **Issue:** [#9](https://github.com/LorenaMuralha23/repops/issues/9)
 - **Date:** 2026-12-06
 - Structure, labels and AC levels: [docs/specs/README.md](README.md)
@@ -38,7 +39,7 @@ The user connects RepOps to their own GitHub account, learns which permissions R
 |---|---|---|
 | FR-03 | AC-12, AC-36, AC-14, AC-41, AC-45; AC-52, AC-54 (amended by D-043) | #10 (UC-02: listing with no or rejected connection), and #13/#14 for the bulk operations |
 | FR-32 | AC-25, AC-38 | #10 (UC-02: a listing after logout fails per FR-03) |
-| FR-33 | AC-17..AC-24, AC-46, AC-49 | #10 (UC-02: listing succeeds without delete permission), #13 (UC-04: visibility change succeeds without delete permission), #14 (UC-05: starting a deletion triggers the request; declining leaves every repository and folder unchanged; live AC-32b) |
+| FR-33 | AC-17..AC-24, AC-46, AC-49; AC-58, AC-59 (amended by D-044) | #10 (UC-02: listing succeeds without delete permission), #13 (UC-04: visibility change succeeds without delete permission), #14 (UC-05: starting a deletion triggers the request; declining leaves every repository and folder unchanged; live AC-32b) |
 
 Adding these re-verification criteria to #10, #13 and #14, and adjusting Issue #9's criterion "FR-03, FR-32, FR-33 meet their Verification column" to "at capability level", are **approved (D-040)** and applied to the Issues.
 
@@ -50,7 +51,7 @@ Adding these re-verification criteria to #10, #13 and #14, and adjusting Issue #
 | Requirements | FR-01, FR-02, FR-03, FR-04, FR-32, FR-33 ([requirements.md](../product/requirements.md)) |
 | NFRs | NFR-01, NFR-02, NFR-03, NFR-04, NFR-05, NFR-08, NFR-12 |
 | Business rules | BR-15; BR-18 (boundary only; its reasons "rate limit reached" and "access restricted by GitHub" reused at connect and in the guard, amended by D-043) ([business-rules.md](../product/business-rules.md)) |
-| Decisions | D-019, D-020, D-022, D-023, D-025, D-026, D-028, D-033, D-034(4) (boundary), D-037, **D-039** (OQ-1..OQ-3 of this spec), **D-043** (amendment: QA-V18, A-1..A-3, QA-V17) |
+| Decisions | D-019, D-020, D-022, D-023, D-025, D-026, D-028, D-033, D-034(4) (boundary), D-037, **D-039** (OQ-1..OQ-3 of this spec), **D-043** (amendment: QA-V18, A-1..A-3, QA-V17), **D-044** (amendment: rate limit and 403 in the §4.6 upgrade) |
 | Architecture (constraints) | [ADR-0003](../architecture/adr/0003-github-authentication.md), [ADR-0004](../architecture/adr/0004-credential-storage.md), [ADR-0005](../architecture/adr/0005-github-api-access.md) (item 4a, amended by D-043), [ADR-0008](../architecture/adr/0008-exit-status-codes.md); [UC-01 plan](../architecture/plans/uc-01-implementation-plan.md) assumptions A-1..A-4 |
 | QA | [Slice-3 validation](../qa/validation-uc-01-slice-3.md): QA-V17, QA-V18, opinion on A-1..A-4 (amended by D-043) |
 
@@ -166,13 +167,15 @@ Called by listing, visibility change and deletion (UC-02, UC-04, UC-05) before a
 | Authorized by a different account `M` | Deletion not started; nothing stored. Message: the authorizing account does not match the connected one, **and** account `M` has authorized RepOps with delete permission; revoke it at https://github.com/settings/applications while signed in as `M` | `1` | [S-10] |
 | Keychain write fails | Deletion not started; "credential could not be saved"; previous entry left as is; new credential discarded, never shown | `1` | [S-11] |
 | Network failure | Deletion not started; stored credential unchanged | `1` | [AR NFR-04] |
+| Rate limit (primary or secondary) on the upgrade's device-code request, a poll, or the validation `GET /user` (amended by D-044) | Deletion not started; "rate limit reached", with the reset time when GitHub provides it; nothing saved; previous entry kept; a received token is discarded, never shown. No waiting (D-020), no re-send (D-033) | `1` | [AD D-044], BR-18, NFR-05 (not a user cancellation) |
+| Validation `GET /user` returns 403 that is not a rate limit (amended by D-044) | Deletion not started; "access restricted by GitHub", with GitHub's sanitized message; nothing saved; previous entry kept; received token discarded, never shown | `1` | [AD D-044], BR-18, D-037, ADR-0005 item 4a; NFR-05 |
 
 ### 4.7 Logout (FR-32)
 
 | Situation | Behavior | Exit | Label |
 |---|---|---|---|
 | Connected | Deletes **every RepOps entry, for any login** (covers renamed logins and earlier accounts). Output: RepOps cannot revoke tokens on GitHub; already-issued tokens stay valid until they expire or until the "RepOps" app is revoked at https://github.com/settings/applications | `0` | [AR FR-32], [AD D-023, D-028]; mechanism P-2 |
-| Not connected | "not connected; nothing to remove", plus the same notice | `0` | [S-12] |
+| Not connected | "not connected: no stored GitHub credential was found", plus the same notice (wording pass QA-V09) | `0` | [S-12] |
 | Keychain unavailable, locked, or delete fails | Says the credential **may still be stored**, and names the OS tool and entry to remove it manually | `1` | [S-14] |
 
 [S-13] Logout makes no network request (RepOps cannot revoke on GitHub), so it works offline.
@@ -184,7 +187,7 @@ Per NFR-05 / ADR-0008:
 | Code | Cases in this UC |
 |---|---|
 | `0` success | Connected; already connected; reconnected (§4.2) [S-3]; logged out; not connected at logout [S-12] |
-| `1` failure | Every connect failure, including interruption at first connect [AD D-039] and, amended by D-043, "rate limit reached" and "access restricted by GitHub" at connect; guard failures (including those two, amended by D-043); permission check failure; upgrade failures other than "cancelled"; logout failure. Interruption during the guard: handed to UC-02/UC-03 (§12) |
+| `1` failure | Every connect failure, including interruption at first connect [AD D-039] and, amended by D-043, "rate limit reached" and "access restricted by GitHub" at connect; guard failures (including those two, amended by D-043); permission check failure; upgrade failures other than "cancelled" (including, amended by D-044, "rate limit reached" and "access restricted by GitHub"); logout failure. Interruption during the guard: handed to UC-02/UC-03 (§12) |
 | `4` cancelled | Delete upgrade denied, abandoned, expired or interrupted [AD D-039] |
 | `2` usage error | Invalid invocation (CLI-level, P-1) |
 | `3` partial failure | Not applicable |
@@ -199,11 +202,11 @@ Per NFR-05 / ADR-0008:
 
 All messages in English [AR NFR-12]; each states what failed and, when known, what to do; never only a stack trace [AR NFR-04].
 
-**Message intents** (not final copy): connect permission text (§4.1 step 2); delete permission text (§4.6 step 1); "already connected as `L`" + how to switch; "now connected as `M` (was `L`)"; denied; code expired; credential rejected + how to connect; insufficient permission + how to connect; no keychain (component named); keychain refused access; credential could not be saved; unreadable stored credential; network error (step named, "if you already authorized…" for poll/validation); unexpected GitHub response; account mismatch + revoke notice for `M`; token-validity notice + link; logout "may still be stored" + manual removal; not connected; amended by D-043: "rate limit reached" (step named at connect, reset time when provided, S-7 hint for poll/validation) and "access restricted by GitHub" (sanitized GitHub message), both reusing the BR-18 reason wording.
+**Message intents** (not final copy): connect permission text (§4.1 step 2); delete permission text (§4.6 step 1); "already connected as `L`" + how to switch; "now connected as `M` (was `L`)"; denied; code expired; credential rejected + how to connect; insufficient permission + how to connect; no keychain (component named); keychain refused access; credential could not be saved; unreadable stored credential; network error (step named, "if you already authorized…" for poll/validation; wording pass QA-V20: that hint is the only statement that nothing was saved, not repeated in the same message); unexpected GitHub response; account mismatch + revoke notice for `M`; token-validity notice + link; logout "may still be stored" + manual removal; not connected (wording pass QA-V09: at logout, "no stored GitHub credential was found" rather than "nothing to remove", because the sweep may still have removed stale entries; this supersedes the §4.7 phrase, behavior unchanged); interrupted while validating a stored entry (wording pass QA-V20: says the stored credential was not changed, as the other stored-validation failures do, not "nothing was saved"); amended by D-043: "rate limit reached" (step named at connect, reset time when provided, S-7 hint for poll/validation, stated once) and "access restricted by GitHub" (sanitized GitHub message), both reusing the BR-18 reason wording.
 
 ## 7. Acceptance Criteria
 
-Offline ACs use fakes for the GitHub gateway and the credential store (the fake store enumerates entries by service), a fake clock, and sentinel values for every secret. "Fake caller" stands in for list/visibility/delete (§1). ACs on an [S-n] apply only if the owner approves that Suggestion (README). Where only part of an AC depends on a Suggestion, that part is marked inline; the rest is mandatory. IDs AC-01..AC-31 keep their revision-1 numbers; AC-33..AC-46 were added in revision 2, AC-47..AC-50 in revision 3, AC-51..AC-57 by the D-043 amendment (listed under "Amended by D-043" below).
+Offline ACs use fakes for the GitHub gateway and the credential store (the fake store enumerates entries by service), a fake clock, and sentinel values for every secret. "Fake caller" stands in for list/visibility/delete (§1). ACs on an [S-n] apply only if the owner approves that Suggestion (README). Where only part of an AC depends on a Suggestion, that part is marked inline; the rest is mandatory. IDs AC-01..AC-31 keep their revision-1 numbers; AC-33..AC-46 were added in revision 2, AC-47..AC-50 in revision 3, AC-51..AC-57 by the D-043 amendment (listed under "Amended by D-043" below), AC-58..AC-59 by the D-044 amendment (end of the upgrade group).
 
 **Connect**
 
@@ -268,6 +271,8 @@ The fake gateway returns the typed rate-limit result (primary with a reset time,
 - **AC-24** [S-11] (NFR-05, NFR-01; offline) Given the upgrade is approved but the store write fails, when it completes, then the caller does not proceed, the previous entry is unchanged, no sentinel appears, exit `1`.
 - **AC-49** [S-19] (FR-33; offline) Given the upgrade is approved by `L` but `GET /user` still reports scopes without `delete_repo`, when it completes, then nothing is stored, the caller does not proceed, the output says "insufficient permission", no sentinel appears, exit `1`.
 - **AC-46** (NFR-04; offline) Given a network failure during the upgrade (device-code request, poll or validation), then the caller does not proceed, the stored credential is unchanged, exit `1`.
+- **AC-58** (D-044, BR-18, NFR-05, D-020, D-033; offline, fake caller; amended by D-044) Given scopes `repo` only, an entry for `L`, and, separately, a rate limit on the upgrade's device-code request, on a poll and on the validation `GET /user` (each run once with a reset time and once without), when the fake deletion caller runs the upgrade, then each run says "rate limit reached", with the reset time when the fake provides it and no time otherwise; the gateway records no request after the rate-limited one; the caller does not proceed (no copy or delete request); the store holds the previous entry unchanged; no sentinel appears; exit `1`.
+- **AC-59** (D-044, BR-18, D-037, NFR-08; offline, fake caller; amended by D-044) Given scopes `repo` only, an entry for `L`, the upgrade approved, and the validation `GET /user` returning a 403 that is not a rate limit, with a message containing ANSI escapes and a sentinel, when the upgrade completes, then the output says "access restricted by GitHub" with the sanitized message and no sentinel; the caller does not proceed; the store holds the previous entry unchanged; exit `1`.
 
 **Logout**
 

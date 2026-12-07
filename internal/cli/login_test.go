@@ -577,3 +577,129 @@ func TestLoginSaveRawErrorIsGeneric(t *testing.T) { // AC-07, AC-29
 		}
 	})
 }
+
+func TestLoginRefreshesAStoredEntry(t *testing.T) { // QA-V22 at CLI level
+	cases := []struct {
+		name    string
+		script  func(store *testfakes.Store, gw *testfakes.Gateway)
+		code    int
+		stdout  []string
+		stderr  []string
+		newFlow bool
+	}{
+		{"near expiry: refreshed, already connected", func(_ *testfakes.Store, gw *testfakes.Gateway) {
+			gw.Refreshes = []testfakes.TokenReply{refreshReply()}
+			gw.Users = []testfakes.UserReply{user("L", "repo")}
+		}, ExitSuccess, []string{"Already connected to GitHub as L."}, nil, false},
+		{"refresh rejected: reconnect", func(_ *testfakes.Store, gw *testfakes.Gateway) {
+			gw.Refreshes = []testfakes.TokenReply{{Err: ports.ErrRejected}}
+			approve(gw, "L", "repo")
+		}, ExitSuccess, []string{"GitHub rejected the stored credential for L. Connecting again.", "Connected to GitHub as L."}, nil, true},
+		{"refresh 5xx: continue", func(_ *testfakes.Store, gw *testfakes.Gateway) {
+			gw.Refreshes = []testfakes.TokenReply{{Err: &ports.UnexpectedError{Step: ports.StepRefresh, Status: 502}}}
+			gw.Users = []testfakes.UserReply{user("L", "repo")}
+		}, ExitSuccess, []string{"Already connected to GitHub as L."}, nil, false},
+		{"renewed pair not saved", func(s *testfakes.Store, gw *testfakes.Gateway) {
+			gw.Refreshes = []testfakes.TokenReply{refreshReply()}
+			s.SaveErr = ports.ErrAccessRefused
+			approve(gw, "L", "repo")
+		}, ExitFailure, nil, []string{"renewed credential could not be saved: the system keychain refused access", "no longer works", `Run "repops login" to try again.`}, false},
+		{"renewed, then validation fails", func(_ *testfakes.Store, gw *testfakes.Gateway) {
+			gw.Refreshes = []testfakes.TokenReply{refreshReply()}
+			gw.Users = []testfakes.UserReply{{Err: &ports.NetworkError{Step: ports.StepValidation}}}
+		}, ExitFailure, nil, []string{"network error", "Your stored credential was renewed and is otherwise unchanged."}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				store, gw := testfakes.NewStore(), &testfakes.Gateway{}
+				store.Put(testfakes.StoreAccount, expiringEntry("L", 30*time.Minute))
+				tc.script(store, gw)
+				code, stdout, stderr := execLogin(t, context.Background(), store, gw)
+				if code != tc.code {
+					t.Fatalf("exit = %d, want %d; stderr:\n%s", code, tc.code, stderr)
+				}
+				mustContainInOrder(t, stdout, tc.stdout...)
+				mustContain(t, stderr, tc.stderr...)
+				if strings.Contains(stdout+stderr, "renew") && tc.code == ExitSuccess {
+					t.Fatalf("a successful refresh must be silent (S-9):\n%s", stdout)
+				}
+				if got := gw.CallCount(testfakes.MethodRequestDeviceCode) == 1; got != tc.newFlow {
+					t.Fatalf("device flow started = %v, want %v", got, tc.newFlow)
+				}
+			})
+		})
+	}
+}
+
+func TestLoginInterruptAfterRefreshSave(t *testing.T) { // QA-V27 (C07)
+	synctest.Test(t, func(t *testing.T) {
+		store, gw := testfakes.NewStore(), &testfakes.Gateway{}
+		store.Put(testfakes.StoreAccount, expiringEntry("L", 30*time.Minute))
+		gw.Refreshes = []testfakes.TokenReply{refreshReply()}
+		gw.Users = []testfakes.UserReply{user("L", "repo")}
+		ctx, cancel := context.WithCancel(context.Background())
+		store.OnSave = cancel
+		code, _, stderr := execLogin(t, ctx, store, gw)
+		if code != ExitFailure {
+			t.Fatalf("exit = %d", code)
+		}
+		mustContain(t, stderr, "Interrupted. Your stored credential was renewed and is otherwise unchanged.")
+		if gw.CallCount(testfakes.MethodGetUser) != 0 {
+			t.Fatal("GET /user was sent after the interrupt")
+		}
+		assertEntry(t, store, "L", accessRefreshedAccess)
+	})
+}
+
+func TestLoginMessageWordingPass(t *testing.T) { // QA-V20 (spec §6)
+	t.Run("interrupt while validating a stored entry", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			store, gw := testfakes.NewStore(), &testfakes.Gateway{}
+			store.Put(testfakes.StoreAccount, sentinelCredential("L"))
+			gw.Users = []testfakes.UserReply{user("L", "repo")}
+			ctx, cancel := context.WithCancel(context.Background())
+			gw.OnCall = func(ctx context.Context, _ string) error { cancel(); return ctx.Err() }
+			code, _, stderr := execLogin(t, ctx, store, gw)
+			if code != ExitFailure {
+				t.Fatalf("exit = %d", code)
+			}
+			mustContain(t, stderr, "Interrupted. Your stored credential was not changed.")
+			if strings.Contains(stderr, "Nothing was saved") {
+				t.Fatalf("stderr says nothing was saved for a kept entry:\n%s", stderr)
+			}
+		})
+	})
+	for _, step := range []string{"poll", "validation"} {
+		for _, kind := range []string{"network", "rate limit"} {
+			t.Run(kind+" at "+step+" says 'not saved' once", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					store, gw := testfakes.NewStore(), &testfakes.Gateway{}
+					approve(gw, "L", "repo")
+					var err error = &ports.NetworkError{Step: ports.StepPoll}
+					if kind == "rate limit" {
+						err = &ports.RateLimitError{Step: ports.StepPoll}
+					}
+					if step == "poll" {
+						gw.Polls[0] = testfakes.PollReply{Err: err}
+					} else {
+						gw.Users[0] = testfakes.UserReply{Err: err}
+					}
+					_, _, stderr := execLogin(t, context.Background(), store, gw)
+					if strings.Count(strings.ToLower(stderr), "saved") != 1 || strings.Contains(stderr, "Nothing was saved") {
+						t.Fatalf("the 'nothing saved' statement must appear once, in the hint:\n%s", stderr)
+					}
+					mustContain(t, stderr, "If you already authorized RepOps on GitHub, connect again; no credential was saved.")
+				})
+			})
+		}
+	}
+	t.Run("every failure line ends with what to do", func(t *testing.T) { // AC-30 spot check
+		synctest.Test(t, func(t *testing.T) {
+			gw := &testfakes.Gateway{}
+			gw.DeviceCodes = []testfakes.DeviceCodeReply{{Err: &ports.NetworkError{Step: ports.StepDeviceCode}}}
+			_, _, stderr := execLogin(t, context.Background(), testfakes.NewStore(), gw)
+			mustContain(t, stderr, "network error during the device code request. Nothing was saved.", `Run "repops login" to try again.`)
+		})
+	})
+}

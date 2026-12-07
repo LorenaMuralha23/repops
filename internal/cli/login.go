@@ -31,11 +31,14 @@ permission, which RepOps asks for only the first time you delete one.`
 	msgStoredLacksRepo  = `The stored credential for %s lacks the required "repo" permission. Connecting again.`
 	msgStoredUnreadable = "The stored credential is unreadable. Connecting again."
 
-	msgNothingSaved   = "Nothing was saved."
-	msgStoredKept     = "Your stored credential was not changed."
-	msgAuthorizedHint = "If you already authorized RepOps on GitHub, connect again; no credential was saved."
-	msgTryAgain       = `Run "repops login" to try again.`
-	msgNoFiles        = "RepOps never stores credentials in files; it uses only the system keychain, so it cannot connect without one."
+	msgNothingSaved    = "Nothing was saved."
+	msgStoredKept      = "Your stored credential was not changed."
+	msgStoredRenewed   = "Your stored credential was renewed and is otherwise unchanged."
+	msgAuthorizedHint  = "If you already authorized RepOps on GitHub, connect again; no credential was saved."
+	msgTryAgain        = `Run "repops login" to try again.`
+	msgLoginAfterReset = `Run "repops login" again after the limit resets.`
+	msgLoginAccess     = `Check your access on GitHub (for example, single sign-on authorization for an organization), then run "repops login" again.`
+	msgNoFiles         = "RepOps never stores credentials in files; it uses only the system keychain, so it cannot work without one."
 )
 
 // loginUI prints connect progress on stdout (auth.ConnectUI).
@@ -91,13 +94,19 @@ func loginFailure(err error) []string {
 	if errors.As(err, &ce) {
 		stage = ce.Stage
 	}
+	// What happened to the stored entry. The S-7 hint, when shown, is the
+	// only statement that nothing was saved (QA-V20).
 	outcome := msgNothingSaved
 	if stage == auth.StageStoredValidation {
 		outcome = msgStoredKept
+		if ce.StoredRenewed {
+			outcome = msgStoredRenewed
+		}
 	}
 	var (
 		unavailable *ports.UnavailableError
 		save        *auth.SaveError
+		refreshSave *auth.RefreshSaveError
 		network     *ports.NetworkError
 		rateLimit   *ports.RateLimitError
 		restricted  *auth.AccessRestrictedError
@@ -105,7 +114,9 @@ func loginFailure(err error) []string {
 	)
 	switch {
 	case errors.Is(err, auth.ErrInterrupted):
-		return []string{"Interrupted. " + msgNothingSaved}
+		return []string{"Interrupted. " + outcome}
+	case errors.As(err, &refreshSave):
+		return []string{fmt.Sprintf(msgRefreshNotSaved, keychainWriteReason(refreshSave.Cause)), msgTryAgain}
 	case errors.As(err, &save):
 		return []string{"the credential could not be saved: " + keychainWriteReason(save.Cause) + ". Nothing was stored.", msgTryAgain}
 	case errors.As(err, &unavailable):
@@ -125,24 +136,26 @@ func loginFailure(err error) []string {
 		return []string{`insufficient permission: GitHub did not grant the "repo" permission. ` + msgNothingSaved,
 			`Run "repops login" again and approve the requested access.`}
 	case errors.As(err, &restricted):
-		return []string{restricted.Error() + ". " + outcome}
+		return []string{restricted.Error() + ". " + outcome, msgLoginAccess}
 	case errors.As(err, &network):
-		return withHint(stage, network.Error()+". "+outcome)
+		return withHint(stage, network.Error(), outcome, msgTryAgain)
 	case errors.As(err, &rateLimit):
-		return withHint(stage, rateLimit.Error()+". "+outcome)
+		return withHint(stage, rateLimit.Error(), outcome, msgLoginAfterReset)
 	case errors.As(err, &unexpected):
-		return []string{unexpected.Error() + ". " + outcome}
+		return []string{unexpected.Error() + ". " + outcome, msgTryAgain}
 	default:
-		return []string{"an unexpected error occurred. " + outcome}
+		return []string{"an unexpected error occurred. " + outcome, msgTryAgain}
 	}
 }
 
-// withHint adds the S-7 hint when the user may already have authorized.
-func withHint(stage auth.Stage, line string) []string {
+// withHint ends a network or rate-limit message. When the user may already
+// have authorized, the S-7 hint replaces both the outcome and the next step,
+// so "no credential was saved" is said once (QA-V20).
+func withHint(stage auth.Stage, failure, outcome, next string) []string {
 	if stage.MayHaveAuthorized() {
-		return []string{line, msgAuthorizedHint}
+		return []string{failure + ".", msgAuthorizedHint}
 	}
-	return []string{line}
+	return []string{failure + ". " + outcome, next}
 }
 
 // keychainWriteReason names a failed write without raw detail.

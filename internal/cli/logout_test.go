@@ -89,8 +89,9 @@ func TestLogoutNotConnected(t *testing.T) { // AC-26
 	if code != ExitSuccess || stderr != "" {
 		t.Fatalf("exit = %d, stderr = %q; want 0 and no stderr", code, stderr)
 	}
-	if !strings.Contains(stdout, "Not connected") || !strings.Contains(stdout, "nothing to remove") {
-		t.Errorf("stdout does not say not connected:\n%s", stdout)
+	// Wording pass QA-V09 (spec §6): "no ... was found", not "nothing to remove".
+	if !strings.Contains(stdout, "Not connected: no stored GitHub credential was found.") || strings.Contains(stdout, "nothing to remove") {
+		t.Errorf("stdout does not say not connected with the §6 wording:\n%s", stdout)
 	}
 	if strings.Contains(stdout, "Logged out") {
 		t.Errorf("stdout claims a logout that did not happen:\n%s", stdout)
