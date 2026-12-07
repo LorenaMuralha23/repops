@@ -155,3 +155,50 @@ The exceptions are QA-L18 (a) and (b). One note: AC-15's mandatory part rests on
 | S-13 | Supports only with the page-count clause removed (QA-L14) |
 | S-14 | Supports |
 | S-15 | Supports |
+
+## Assumptions A-1..A-7 (D-048)
+
+> **Date:** 2026-12-07. **Reviewed:** [UC-02 plan](../architecture/plans/uc-02-implementation-plan.md) §10 (untracked, branch `feat/10-list-repositories`), D-048 in [decisions.md](../decisions.md), and the spec amendment marked "amended by D-048" (`git diff docs/specs`, uncommitted). Document review only; nothing executed.
+
+### Verdict
+
+**QA confirms A-1..A-7. Nothing blocks slice 1.** The optional A-2 refinement is acceptable **only in a narrowed form** and needs its own spec amendment before it is implemented (see below). Two Minors (QA-L19, QA-L20) can be applied during slice 1.
+
+### Opinion per assumption
+
+| ID | QA | Testability / safety notes |
+|---|---|---|
+| A-1 Root tree unreadable → whole listing fails | **Confirmed** | Fail-closed is right: "absent" could be false, and FR-06 values must match GitHub's data. The offline test must distinguish an **unreadable** root (target not a commit, `entries` null) from an **empty** root (`entries: []`, a commit with an empty tree), which is a readable root with README **absent** (QA-L19). Residual risk: a repository GitHub keeps unreadable (e.g. disabled) blocks every listing; §10 records it. |
+| A-2 GraphQL error `type: RATE_LIMITED` = primary rate limit | **Confirmed** | `RATE_LIMITED` is undocumented, so a miss is possible. A miss only changes the reason to "unexpected response": still no list, exit `1`, no retry. AC-13's 200 case must use that `type`. |
+| A-3 403 with only `retry-after` = secondary limit | **Confirmed** | Consistent with ADR-0005 item 4 and the UC-01 helper. Worst case: a non-rate-limit 403 carrying `retry-after` skips the item 4a probe and says "rate limit reached"; exit `1` either way. Covered by AC-13. |
+| A-4 Other statuses (400, 404, 422, other 4xx) → "unexpected response" | **Confirmed** | Fail-closed, one reason. Covered by AC-12. A 407 from a proxy (`HTTPS_PROXY`, D-043) also lands here; no change needed. |
+| A-5 Probe redirect, or 200 without `X-OAuth-Scopes` → "cause could not be determined" | **Confirmed** | Correctly never "insufficient permission" from a missing header: a missing header is not the same as no scopes. Covered by AC-15. |
+| A-6 Sort tie-break: raw name, then ID | **Confirmed** | Cannot happen on GitHub (names are unique per owner, case-insensitively). It keeps the output deterministic. Unit-testable, no AC needed. |
+| A-7 More nodes than `first`, or cursor > 1,024 bytes → malformed | **Confirmed** | Safe bound on untrusted input. Covered by AC-12 (101 entries, 1,025-byte cursor). QA-L20 suggests M-1 also records real cursor lengths, to confirm the margin. |
+
+### A-2 refinement ("200 + any GraphQL error + `x-ratelimit-remaining: 0`" = primary rate limit, even without `type`)
+
+- **No direct conflict with QA-L15.** QA-L15 says a 2xx **without** an error entry is never a rate limit; the refinement requires an error entry.
+- **The risk is a wrong reason, not a wrong outcome.** A request that spends the **last** point succeeds and returns `x-ratelimit-remaining: 0`. If that response also carries an unrelated partial-data error (e.g. a resource limit on one repository's root tree), the broad rule would say "rate limit reached" instead of "unexpected response". The user would wait for the reset and hit the same failure again. Exit `1` and no list in both cases.
+- **QA accepts the refinement only in a narrowed form.** HTTP 200, `x-ratelimit-remaining: 0`, error entries **without** a `path`, and no data (`data` absent or null) → primary rate limit. A request rejected for rate limit returns no data, while an unrelated partial error carries a `path` and data.
+- **The narrowed form is a user-visible mapping.** §4.5 row 1 must be amended. AC-13 gets a positive case (200, top-level error without `type`, no data, remaining 0 → "rate limit reached") and a negative case (200, data plus an error with `path`, remaining 0 → "unexpected response from GitHub"). If the PO does not amend the spec, implement A-2 as originally written, without the refinement.
+
+### Spec amendment consistency
+
+- **AC-03 (350 / 2,000 characters):** consistent with D-048 (D-9). The rationale holds: nothing is truncated, so the result does not depend on GitHub's real maximum.
+- **AC-12 / AC-13 / AC-15:** each amended case maps to the right §4.5 row (A-4 and A-7 to row 5, A-1 to row 5, A-3 to row 2, A-5 to the probe's last row). Precedence is unchanged, and the QA-L15 negative case in AC-13 is intact.
+- **AC-34:** mandatory now that S-11's condition is met. The [S-11] marker is correct, because S-11 is approved by D-047.
+- **§10:**
+  - The tie-break/cursor limitation (D-3) is stated honestly, including the case that cannot be detected (a deletion with offset-like cursors).
+  - The A-1 limitation is consistent with the large-root one.
+- **S-11 "condition met":** acceptable. `CREATED_AT` is a documented `RepositoryOrderField`; the tie-break and cursor semantics are recorded as limitations. QA-L20 suggests a cheap read-only check during M-1.
+- **Housekeeping:**
+  - P-3 is still listed as open although A-2 and A-3 now answer most of it; the PO may mark it partly answered.
+  - The status line records A-1/A-3/A-4/A-5/A-7 as approved behavior. This QA confirmation completes the D-048 "confirmed by PO/QA" condition.
+
+### Minor
+
+| ID | Item | Suggested resolution |
+|---|---|---|
+| QA-L19 | A-1: unreadable vs empty root | AC-12's A-1 case should cover both "target not a commit" and "`entries` null", and AC-04 should add "default branch whose root tree has `entries: []`" → README absent, listing succeeds. |
+| QA-L20 | Evidence for D-048 bounds and order | (a) AC-12 should include a response body over the listing cap (tested with an injected smaller cap) → "unexpected response from GitHub", no list. (b) During the authorized M-1 run, DEV records the observed cursor lengths (margin for the 1,024-byte bound) and checks on public repositories that `CREATED_AT ASC` pages are monotonic in `createdAt` across a page boundary. Read-only, within the D-048 authorization. |

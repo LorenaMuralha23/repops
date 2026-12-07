@@ -31,6 +31,10 @@ type (
 		User ports.User
 		Err  error
 	}
+	ListingReply struct {
+		Page ports.RepoPage
+		Err  error
+	}
 )
 
 // Gateway method names, as recorded in GatewayCall.Method.
@@ -39,6 +43,7 @@ const (
 	MethodPollDeviceToken   = "PollDeviceToken"
 	MethodRefreshToken      = "RefreshToken"
 	MethodGetUser           = "GetUser"
+	MethodListOwned         = "ListOwnedRepositories"
 )
 
 // GatewayCall records one request the fake "sent".
@@ -46,6 +51,7 @@ type GatewayCall struct {
 	Method string
 	Scopes []string     // RequestDeviceCode only
 	Secret ports.Secret // the device code, refresh token or access token sent
+	After  string       // ListOwnedRepositories only: the cursor sent as a variable
 	At     time.Time    // time.Now() when sent (fake time inside a synctest bubble)
 }
 
@@ -57,6 +63,7 @@ type Gateway struct {
 	Polls       []PollReply
 	Refreshes   []TokenReply
 	Users       []UserReply
+	Listings    []ListingReply
 
 	Calls []GatewayCall
 
@@ -139,6 +146,21 @@ func (g *Gateway) GetUser(ctx context.Context, access ports.Secret) (ports.User,
 		return ports.User{}, ErrUnscripted
 	}
 	return r.User, r.Err
+}
+
+func (g *Gateway) ListOwnedRepositories(ctx context.Context, access ports.Secret, after string) (ports.RepoPage, error) {
+	if err := ctx.Err(); err != nil {
+		return ports.RepoPage{}, err
+	}
+	g.Calls = append(g.Calls, GatewayCall{Method: MethodListOwned, Secret: access, After: after, At: time.Now()})
+	if err := g.inFlight(ctx, MethodListOwned); err != nil {
+		return ports.RepoPage{}, err
+	}
+	r, ok := pop(&g.Listings)
+	if !ok {
+		return ports.RepoPage{}, ErrUnscripted
+	}
+	return r.Page, r.Err
 }
 
 func (g *Gateway) inFlight(ctx context.Context, method string) error {

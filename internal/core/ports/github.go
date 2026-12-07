@@ -10,9 +10,9 @@ import (
 	"github.com/LorenaMuralha23/repops/internal/core/text"
 )
 
-// GitHubGateway is the GitHub port (ADR-0002 item 2). This is the
-// authentication subset used by UC-01 (ADR-0003); UC-02 and later add their
-// methods here.
+// GitHubGateway is the GitHub port (ADR-0002 item 2): the authentication
+// subset used by UC-01 (ADR-0003) and the UC-02 listing; later use cases add
+// their methods here.
 //
 // Every method sends at most one request and never retries or follows a
 // redirect (S-16, ADR-0005 items 3 and 5). If ctx is already done, or is
@@ -20,7 +20,8 @@ import (
 // unwrapped, so callers can tell an interrupt from a network failure.
 //
 // Errors besides ctx.Err(): ErrDenied, ErrExpired, ErrRejected,
-// *NetworkError, *RateLimitError and *UnexpectedError. None of them carries
+// *NetworkError, *RateLimitError, *UnexpectedError and (listing only)
+// *ForbiddenError. None of them carries
 // a secret, a request URL, a header or a raw response body.
 type GitHubGateway interface {
 	// RequestDeviceCode starts the device flow for the given scopes.
@@ -33,6 +34,12 @@ type GitHubGateway interface {
 	// GetUser validates an access token with GET /user and returns the login
 	// and the granted scopes.
 	GetUser(ctx context.Context, access Secret) (User, error)
+	// ListOwnedRepositories sends one request of the owned-repository
+	// listing (UC-02): the page after cursor, or the first page when after
+	// is "". Repositories are owner-affiliated only and ordered by creation
+	// time ascending (FR-07, S-11). Besides the errors above it returns
+	// *ForbiddenError for a 403 that is not a rate limit.
+	ListOwnedRepositories(ctx context.Context, access Secret, after string) (RepoPage, error)
 }
 
 // DeviceCode is a started device flow. The user code and the verification
@@ -120,6 +127,7 @@ const (
 	StepPoll
 	StepRefresh
 	StepValidation
+	StepListing
 )
 
 func (s Step) String() string {
@@ -132,6 +140,8 @@ func (s Step) String() string {
 		return "credential refresh"
 	case StepValidation:
 		return "credential validation"
+	case StepListing:
+		return "repository listing"
 	default:
 		return "GitHub request"
 	}
