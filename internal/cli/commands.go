@@ -68,5 +68,31 @@ Needs a connection with the "repo" permission (run "repops login").
 				return runList(ctx, deps, stdout, stderr)
 			},
 		},
+		// The production table passes the zero test configuration: no
+		// runner test hook is set outside _test.go files (QA-P3-15).
+		selectCommand(deps, viewTestConfig{}),
+	}
+}
+
+// selectCommand is "repops select" (UC-03, D-4). Tests build it with runner
+// test hooks; defaultCommands always passes the zero configuration.
+func selectCommand(deps Deps, cfg viewTestConfig) command {
+	return command{
+		name:    "select",
+		summary: "Choose repositories interactively and print their names",
+		help: `Choose repositories you own from an interactive list and print the names you
+selected. Nothing is changed on GitHub.
+
+RepOps first reads the complete list from GitHub, as "repops list" does. Then:
+type to filter by name, Up/Down/PgUp/PgDn/Home/End to move, Space to select
+or unselect, Enter to continue, Esc to clear the filter or cancel, Ctrl+C to
+cancel. Nothing is selected at the start.
+
+Needs an interactive terminal (Windows Terminal, PowerShell, cmd or another
+terminal) and a connection with the "repo" permission (run "repops login").
+`,
+		run: func(ctx context.Context, stdout, stderr io.Writer) int {
+			return runSelect(ctx, deps, cfg, stdout, stderr)
+		},
 	}
 }

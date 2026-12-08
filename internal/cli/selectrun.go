@@ -61,6 +61,10 @@ type viewTestConfig struct {
 	// input receives the value the runner chose for tea.WithInput and
 	// returns the reader the program actually reads (QA-V54).
 	input func(io.Reader) io.Reader
+	// onPrintItem runs after each name of the printed set is added to the
+	// in-memory output of "repops select" (runSelect, QA-P3-21); it may
+	// panic or cancel the run context.
+	onPrintItem func()
 }
 
 // runState is what the runner owns while the view is open (plan §6.2,
