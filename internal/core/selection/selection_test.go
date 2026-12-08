@@ -261,6 +261,22 @@ func TestToggleIsByIdentifier(t *testing.T) {
 	if !ok || set.Len() != 1 || set.Items()[0].ID != 11 {
 		t.Fatalf("set = %+v (ok %v), want only ID 11", set.Items(), ok)
 	}
+
+	// QA-V45: the second same-name entry, so a lookup that resolves the
+	// cursor entry by name (and finds the first match) fails.
+	s = mustNew(t, []model.RepoSnapshot{snap(11, "same"), snap(22, "same")})
+	s.End()
+	s.Toggle()
+	if c := s.Counts().Selected; c != 1 {
+		t.Fatalf("second entry: counter = %d, want 1", c)
+	}
+	if s.IsSelected(0) || !s.IsSelected(1) {
+		t.Fatal("toggling the second entry selected the first one")
+	}
+	set, ok = s.Continue()
+	if !ok || set.Len() != 1 || set.Items()[0].ID != 22 {
+		t.Fatalf("second entry: set = %+v (ok %v), want only ID 22", set.Items(), ok)
+	}
 }
 
 func calcEntries() []model.RepoSnapshot {
