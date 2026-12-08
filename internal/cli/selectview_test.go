@@ -849,3 +849,24 @@ func TestClassifyView(t *testing.T) {
 		})
 	}
 }
+
+// QA-V50, plan §5.3: the name column is padded to the widest name on
+// screen, capped at 40 columns: next to a 100-character name, a short
+// row's visibility starts at column 6 + 40 + 2.
+func TestViewNameColumnIsCapped(t *testing.T) {
+	long := strings.Repeat("n", 100)
+	r := startView(t, []model.RepoSnapshot{viewSnap(1, "short"), viewSnap(2, long)}, 140, 24)
+	s := r.probe()
+	var short string
+	for _, x := range rows(s.view) {
+		if x.name == "short" {
+			short = x.line
+		}
+	}
+	const col = 6 + maxNameColumn + 2
+	if maxNameColumn != 40 || len(short) < col+6 || short[col:col+6] != "public" {
+		t.Fatalf("short row %q: visibility not at column %d", short, col)
+	}
+	r.send(keyCtrlC)
+	r.wait()
+}
