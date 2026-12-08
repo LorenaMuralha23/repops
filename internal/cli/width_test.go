@@ -151,3 +151,23 @@ func TestViewTextIsSanitized(t *testing.T) {
 		t.Fatalf("join = %q", got)
 	}
 }
+
+// QA-V49, plan §5.4, D-7: per cluster, displayWidth is the larger of the
+// grapheme width and the wcwidth width. Fixed values for clusters where the
+// two methods differ in opposite directions: U+263A U+FE0F (emoji
+// presentation: grapheme 2, wcwidth 1) and U+1F44D U+1F3FD (skin-tone
+// modifier: grapheme 2, wcwidth 4). Either method alone gives a wrong value.
+func TestDisplayWidthPerClusterMax(t *testing.T) {
+	for _, c := range []struct {
+		in   string
+		want int
+	}{
+		{"☺️", 2},
+		{"\U0001F44D\U0001F3FD", 4},
+		{"a☺️b\U0001F44D\U0001F3FDc", 9},
+	} {
+		if got := displayWidth(c.in); got != c.want {
+			t.Errorf("displayWidth(%+q) = %d, want %d", c.in, got, c.want)
+		}
+	}
+}

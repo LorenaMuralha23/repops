@@ -120,7 +120,7 @@ func (r *recorder) bytes() []byte {
 type viewRun struct {
 	t        *testing.T
 	p        *tea.Program
-	in       *io.PipeWriter
+	in       io.WriteCloser
 	out      *recorder
 	done     chan struct{}
 	result   viewResult
@@ -135,12 +135,57 @@ func startView(t *testing.T, entries []model.RepoSnapshot, w, h int) *viewRun {
 
 func startViewCtx(t *testing.T, ctx context.Context, entries []model.RepoSnapshot, w, h int) *viewRun {
 	t.Helper()
+	return startViewWith(t, entries, w, h, viewSetup{ctx: ctx})
+}
+
+// viewSetup adapts one harness run (slice 3). The zero value is the
+// slice-2 harness: background context, io.Pipe input, recorder output,
+// no-op discard, and a wait for the initial window size.
+type viewSetup struct {
+	ctx context.Context
+	// in replaces the io.Pipe input; write and r.in then use inW.
+	in  io.Reader
+	inW io.WriteCloser
+	// out wraps the recorder (the ordered log, a failing writer).
+	out func(*recorder) io.Writer
+	// discard is the terminal's DiscardInput.
+	discard func()
+	// cfg adds test hooks to the runner config.
+	cfg func(*viewTestConfig)
+	// keepIn leaves in open at cleanup (os.Stdin).
+	keepIn bool
+	// noSizeWait skips the wait for the initial size (the view may end
+	// before it is displayed).
+	noSizeWait bool
+}
+
+func startViewWith(t *testing.T, entries []model.RepoSnapshot, w, h int, su viewSetup) *viewRun {
+	t.Helper()
 	sel, err := selection.New(entries)
 	if err != nil {
 		t.Fatalf("selection.New: %v", err)
 	}
-	inR, inW := io.Pipe()
+	ctx := su.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	var in io.Reader
+	var inW io.WriteCloser
+	if su.in != nil {
+		in, inW = su.in, su.inW
+	} else {
+		pr, pw := io.Pipe()
+		in, inW = pr, pw
+	}
 	r := &viewRun{t: t, in: inW, out: &recorder{}, done: make(chan struct{})}
+	var out io.Writer = r.out
+	if su.out != nil {
+		out = su.out(r.out)
+	}
+	discard := su.discard
+	if discard == nil {
+		discard = func() {}
+	}
 	started := make(chan *tea.Program, 1)
 	cfg := viewTestConfig{
 		sized: true, width: w, height: h,
@@ -153,9 +198,18 @@ func startViewCtx(t *testing.T, ctx context.Context, entries []model.RepoSnapsho
 		},
 		started: func(p *tea.Program) { started <- p },
 	}
+	if su.cfg != nil {
+		su.cfg(&cfg)
+	}
+	vt := Terminal{
+		In: in, Out: out,
+		InIsTerminal:  func() bool { return true },
+		OutIsTerminal: func() bool { return true },
+		DiscardInput:  discard,
+	}
 	go func() {
 		defer close(r.done)
-		r.result = runView(ctx, inR, r.out, sel, utcMinus3, cfg)
+		r.result = runView(ctx, vt, sel, utcMinus3, cfg)
 	}()
 	r.p = <-started
 	go func() { // watchdog
@@ -174,11 +228,15 @@ func startViewCtx(t *testing.T, ctx context.Context, entries []model.RepoSnapsho
 			<-r.done
 		}
 		inW.Close()
-		inR.Close()
+		if c, ok := in.(io.Closer); ok && !su.keepIn {
+			c.Close()
+		}
 	})
-	// The library delivers the initial size from a goroutine; tests start
-	// from a sized view.
-	r.eventually("initial window size", func(s viewState) bool { return s.width == w && s.height == h })
+	if !su.noSizeWait {
+		// The library delivers the initial size from a goroutine; tests start
+		// from a sized view.
+		r.eventually("initial window size", func(s viewState) bool { return s.width == w && s.height == h })
+	}
 	return r
 }
 

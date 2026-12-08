@@ -9,15 +9,17 @@ import (
 )
 
 // viewEnding is how the selection view ended (UC-03 spec §4.6, plan §6.2).
-// The model only ever sets endingContinue or endingCancel; endingError is
-// the runner's classification of a failed Run.
+// The model only ever sets endingContinue or endingCancel; endingError,
+// endingCrash and endingNotStarted are the runner's classification.
 type viewEnding int
 
 const (
-	endingPending  viewEnding = iota // the view is open
-	endingContinue                   // Enter with >= 1 selected: the only ending with a set
-	endingCancel                     // Esc with an empty filter, Ctrl+C, or a signal path
-	endingError                      // terminal input or output error (runner only)
+	endingPending    viewEnding = iota // the view is open
+	endingContinue                     // Enter with >= 1 selected: the only ending with a set
+	endingCancel                       // Esc with an empty filter, Ctrl+C, or a signal path
+	endingError                        // terminal input or output error (runner only)
+	endingCrash                        // a panic was recovered (runner crash flag only)
+	endingNotStarted                   // interrupted before the view was first displayed (runner only)
 )
 
 // lockMods are key lock states the Windows console API reports with every
@@ -41,6 +43,9 @@ type selectModel struct {
 	emptyMsg bool // the empty-selection message is shown (S-8)
 	ending   viewEnding
 	set      selection.Set // built when the ending latched as continue
+	// run is the runner's state (crash and first-frame flags, test hooks);
+	// nil when the model is exercised without the runner.
+	run *runState
 }
 
 func newSelectModel(sel *selection.Selection, loc *time.Location) *selectModel {
@@ -51,11 +56,41 @@ func newSelectModel(sel *selection.Selection, loc *time.Location) *selectModel {
 }
 
 // Init starts no command: the view needs none besides tea.Quit.
-func (m *selectModel) Init() tea.Cmd { return nil }
+func (m *selectModel) Init() tea.Cmd {
+	if m.run != nil && m.run.test.onInit != nil {
+		m.run.test.onInit()
+	}
+	return nil
+}
 
-// Update applies one message (plan §5.2).
+// Update applies one message (plan §5.2). Every command it returns goes
+// through the runner's safeCmd (plan §6.3).
 func (m *selectModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if m.ending != endingPending {
+	if m.run == nil {
+		return m.update(msg)
+	}
+	var extra tea.Cmd
+	if m.run.test.onUpdate != nil {
+		extra = m.run.test.onUpdate(msg)
+	}
+	_, cmd := m.update(msg)
+	if extra == nil {
+		return m, m.run.safeCmd(cmd)
+	}
+	return m, m.run.safeCmd(tea.Sequence(m.run.safeCmd(extra), m.run.safeCmd(cmd)))
+}
+
+func (m *selectModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if _, ok := msg.(crashMsg); ok {
+		// A command panicked: the runner's flag decides the crash, whatever
+		// the ending (QA-P3-01); the view only quits.
+		if m.run != nil {
+			m.run.crashed.Store(true)
+		}
+		return m, tea.Quit
+	}
+	// After an ending or a crash, every message only quits again.
+	if m.ending != endingPending || (m.run != nil && m.run.crashed.Load()) {
 		return m, tea.Quit
 	}
 	switch msg := msg.(type) {
@@ -177,6 +212,9 @@ func (m *selectModel) scroll() {
 // View renders the view in the alternate screen. No mouse mode, focus
 // reporting or window title is ever set (S-10); bracketed paste stays on.
 func (m *selectModel) View() tea.View {
+	if m.run != nil {
+		m.run.viewed(m.ending)
+	}
 	v := tea.NewView(m.render())
 	v.AltScreen = true
 	return v
