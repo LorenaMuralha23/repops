@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"os"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -157,10 +158,29 @@ type viewSetup struct {
 	// noSizeWait skips the wait for the initial size (the view may end
 	// before it is displayed).
 	noSizeWait bool
+	// term is the TERM the run sees; "" means unset (pinTerm).
+	term string
 }
+
+// pinTerm makes a view run independent of the shell (QA-V63): the renderer
+// picks some sequences from TERM, so every run sets it explicitly. ""
+// means unset, the default of PowerShell, cmd and Windows Terminal.
+// t.Setenv restores the original value after the test.
+func pinTerm(t *testing.T, term string) {
+	t.Helper()
+	t.Setenv("TERM", term)
+	if term == "" {
+		os.Unsetenv("TERM")
+	}
+}
+
+// termMatrix is the TERM values the stream checks run under (QA-V63).
+var termMatrix = []string{"", "xterm-256color", "xterm", "kitty", "wezterm", "alacritty",
+	"linux", "screen", "tmux-256color", "vt100", "dumb", "rxvt-unicode"}
 
 func startViewWith(t *testing.T, entries []model.RepoSnapshot, w, h int, su viewSetup) *viewRun {
 	t.Helper()
+	pinTerm(t, su.term)
 	sel, err := selection.New(entries)
 	if err != nil {
 		t.Fatalf("selection.New: %v", err)

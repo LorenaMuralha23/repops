@@ -38,5 +38,8 @@ func fileTerminal(in, out *os.File) Terminal {
 }
 
 // interactive is the S-9 check: both the input and the output are
-// terminals. Standard error is not checked (A-11).
-func (t Terminal) interactive() bool { return t.InIsTerminal() && t.OutIsTerminal() }
+// terminals. Standard error is not checked (A-11). A Terminal without
+// predicates (the zero value) is not interactive.
+func (t Terminal) interactive() bool {
+	return t.InIsTerminal != nil && t.OutIsTerminal != nil && t.InIsTerminal() && t.OutIsTerminal()
+}

@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/signal"
 	"runtime"
 
 	"github.com/LorenaMuralha23/repops/internal/adapters/github"
@@ -14,10 +13,13 @@ import (
 )
 
 func main() {
-	// The interrupt cancels ctx; commands decide what an interrupt means
+	// An interrupt (Ctrl+C, Ctrl+Break) or SIGTERM (kill on Linux and macOS;
+	// a console close, logoff or shutdown on Windows) cancels ctx, for every
+	// command (UC-03 plan §6.2, D-5); commands decide what an interrupt means
 	// (ADR-0002 item 6). Keeping the notification for the whole run means a
-	// second Ctrl+C does not kill the process in the middle of a keychain write.
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	// second signal does not kill the process in the middle of a keychain
+	// write or of the terminal restore.
+	ctx, stop := cli.SignalContext(context.Background())
 	code := run(ctx)
 	stop()
 	os.Exit(code) // the only os.Exit in RepOps (ADR-0008 item 2)
@@ -32,5 +34,7 @@ func run(ctx context.Context) int {
 		fmt.Fprintln(os.Stderr, "repops: internal error: the keychain store could not be set up.")
 		return cli.ExitFailure
 	}
-	return cli.Run(ctx, os.Args[1:], os.Stdout, os.Stderr, cli.Deps{Store: store, Gateway: github.New(), GOOS: runtime.GOOS})
+	return cli.Run(ctx, os.Args[1:], os.Stdout, os.Stderr, cli.Deps{
+		Store: store, Gateway: github.New(), GOOS: runtime.GOOS, Terminal: cli.OSTerminal(),
+	})
 }
