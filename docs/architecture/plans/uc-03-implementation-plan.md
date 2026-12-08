@@ -1,6 +1,6 @@
 # UC-03 Implementation Plan: Select Repositories Interactively with Name Filter
 
-- **Status: Approved (D-052), 2026-12-07.** Decisions D-1..D-14 (§11) approved as recommended, with QA's conditions; A-7 approved as a spec §10 limitation. Nothing in this plan is implemented yet.
+- **Status: Approved (D-052), 2026-12-07.** Decisions D-1..D-14 (§11) approved as recommended, with QA's conditions; A-7 approved as a spec §10 limitation. Implemented in slices 1–5 (PRs #34–#37 and the slice-5 PR); AC-25 (manual) and AC-27 (live) pending the owner; AC-26 and the Unix parts need CI.
 - **Revision 2 (2026-12-07):** QA findings QA-P3-01..QA-P3-13 addressed and Notes QA-P3-14..QA-P3-21 applied or recorded ([plan review](../../qa/plan-review-uc-03.md)). Main changes: the ending is latched in `Update` and a runner-level crash flag decides crashes (§5.2, §6.2); RepOps' own copy is ASCII only (§5.3); first-frame tracking for the exit `1`/`4` boundary (§6.2); input EOF becomes an I/O error (§6.2); filter drops non-printable runes (§5.1); corrected environment-scrubbing and D-5 rationale (§6.3, §6.2); slice 2/3 order fixed (§10); AC-25/AC-27 procedure fixes (§9); test-strategy amendment (D-3); D-1/D-12 conditions; new D-14 (one local `govulncheck` run).
 - **Revision 3 (2026-12-07):** QA diff check of revision 2 ([plan review, "Diff check (revision 2)"](../../qa/plan-review-uc-03.md)). QA-P3-23: production passes `os.Stdin` **unwrapped** (raw mode and the library's Windows console reader depend on the input value being the terminal file); the EOF wrapper applies only to non-terminal input (tests); input EOF on a real terminal is a recorded limitation; AC-24 review check added (§6.2 step 4). QA-P3-22: `displayed` is set only if the run context is not cancelled at that `View` call (§6.2 step 3, A-13). QA-P3-24: the watchdog goroutine calls `Kill`, and the test goroutine reports the failure (§6.2). D-14 carries QA's conditions.
 - **Issue:** [#11](https://github.com/LorenaMuralha23/repops/issues/11) · **Spec:** [uc-03-select-repositories.md](../../specs/uc-03-select-repositories.md) (Approved, D-051; S-1..S-12 approved; OQ-1..OQ-4 decided in D-050)
@@ -404,6 +404,8 @@ The harness is a **test function** in `internal/cli/selectharness_test.go`, buil
 
 The same helper pattern (test binary re-executing itself, env-gated) is used for the AC-14 and AC-21 child processes (§8.3), with `InIsTerminal`/`OutIsTerminal` injected as true.
 
+**As implemented (slice 5, QA-V73):** the fixture has 212 entries in 5 pages (4 x 50 + 12), all names synthetic, plus `docs`, whose description (not name) contains "calc". `REPOPS_SELECT_HARNESS_DELAY` accepts a Go duration from `0s` to `1m` and delays only the last listing page; a cancelled run context ends the wait like a real request; an invalid value prints a harness error and exits `2`. `TestSelectHarness` is a skipping placeholder (the gate in `TestMain` runs first). Offline tests of the harness: `TestHarnessFixtureForAC25`, `TestParseHarnessDelay`, `TestHarnessDelayHoldsTheLastPage`, `TestHarnessRefusesWithoutTerminal` (the real harness process with no terminal: S-9 message, exit `1`, no file).
+
 ## 8. Test Strategy
 
 Stdlib `testing` only; no new test dependency (D-3). Fakes at the ports only. `testing/synctest` where time matters (D-041).
@@ -463,39 +465,193 @@ The parent test re-executes the test binary (`os.Args[0] -test.run=TestSelectChi
 - Linux/macOS (CI): `Process.Signal(syscall.SIGINT)` and `SIGTERM`; expected exit 4, empty stdout set, cancel message.
 - AC-21: the scenario sets an unexported test hook that panics in `Update`, `View` or an injected command, with a random sentinel in the value; `TEA_DEBUG=true` in the child environment.
 
+**As implemented (slice 5, QA-V73):**
+
+- The child is gated in `TestMain` (`REPOPS_SELECT_CHILD=<scenario>`, before `m.Run`), like the harness; the parent still passes `-test.run=^TestSelectChild$`, and `TestSelectChild` is a skipping placeholder.
+- The child runs the internal dispatcher `run` with the production command table in which only `select` is rebuilt with `viewTestConfig` (fixed 80x24 size and the scenario hooks), not the exported `cli.Run`: the hooks can only reach the runner that way (QA-P3-15). It uses `SignalContext` as `cmd/repops` does.
+- Per-OS files: `selectchild_windows_test.go` (`TestSelectChildCtrlBreak`) and `selectchild_unix_test.go` (`TestSelectChildSignals`, SIGINT and SIGTERM, CI only); shared helpers in `selectharness_test.go`.
+- The panic is triggered by the parent typing `!` after the first display. The child environment also has `TEA_TRACE=trace.log`.
+- AC-21 (`TestSelectChildCrashShowsOnlyTheShortError`) also asserts that the five restore sequences appear in the child's stdout after the panic, beyond the content, file and exit-code checks above.
+- `TestSelectChildContinues` is a control for the mechanism (raw Space and Enter over the pipe, exit `0`, restore before the printed set), so a skip or failure of the signal tests is not a harness problem.
+
 ## 9. Manual and Live Procedures (prepared, not run)
 
 ### 9.1 AC-25 — manual, owner-run, offline data (after slice 5)
 
-Windows only (D-025). Evidence on #11 per the specs README "manual" rules: date; commit hash; OS build; each terminal and its version; the result of **every** step; exit codes. DEV and QA never claim it.
+> **Amended in slice 5** to match the harness as implemented (`internal/cli/selectharness_test.go`): complete PowerShell, everything under `$env:TEMP\repops-ac25`, the shell's working directory moved there while the harness runs, `TEA_DEBUG`/`TEA_TRACE` set as a file-creation check, the paste contents prepared with `Set-Clipboard`, a Caps Lock/Num Lock run (QA-V52), an insert-mode check after every close (QA-V70), and evidence as counts and pass/fail only. Step 4's unmarked-paste case (run B) selects one entry first, so the pasted line break continues (with 0 selected it would only show the empty-selection message). Step 9's exit code for piped output is read from a captured run, because `$LASTEXITCODE` after `| more` is the exit code of `more`.
 
-Preparation (PowerShell, repository root, at the commit being checked). **Run the compiled test binary directly only, never through `go test`** (QA-P3-11). Every file the procedure writes goes to a temporary folder outside the repository.
+Windows only (D-025). Evidence on #11 per the specs README "manual" rules. DEV and QA never claim it.
+
+**What the harness is.** The package's test binary, built with `go test -c`. With `REPOPS_SELECT_HARNESS=1`, `TestMain` runs the **production** `repops select` before any test runs: the dispatcher, the terminal check on the real stdin/stdout (`OSTerminal()`), the guard, the listing, the view, the runner, the input discard and `SignalContext`. Only the ports are fakes. The credential store holds a fake credential, and the gateway has no transport, so there is no network and no keychain access. The harness writes no file. Its exit code is RepOps' exit code. If `REPOPS_SELECT_HARNESS` is not set, the binary prints `PASS` and no view appears.
+
+**Fixture.** 212 repositories in 5 pages of up to 50 entries, all with synthetic names:
+
+- the AC-19 hostile set (7 entries: OSC title and hyperlink, CSI color and clear screen, CR/LF/TAB/BEL, DEL and C1, U+202E, zero-width and line/paragraph separators, invalid UTF-8);
+- a 100-character name (`long-name-xxx...`);
+- descriptions in Japanese, a single emoji, an emoji ZWJ sequence, combining marks, and a 2,000-character description;
+- `Calculator` (private, README), `CALC-legacy` (archived), `clock`, `my-calc` (fork), and `docs`, whose **description** (not its name) contains "calc";
+- `sample-001`...`sample-195`, with and without README, some never pushed.
+
+`REPOPS_SELECT_HARNESS_DELAY` (a Go duration from `0s` to `1m`, e.g. `5s`) delays the last listing page. An invalid value prints a harness error and exits `2`.
+
+#### Preparation (once, Windows Terminal, PowerShell, repository root, at the commit being checked)
 
 ```powershell
 $env:GOTOOLCHAIN = "local"
-git rev-parse --short HEAD                                   # record the commit
-$t = Join-Path $env:TEMP "repops-ac25"; New-Item -ItemType Directory -Force $t | Out-Null
+git status --short                                   # expected: no output (clean tree)
+git rev-parse --short HEAD                           # record the commit
+go version                                           # record
+[Environment]::OSVersion.Version                     # record the OS build
+$t = Join-Path $env:TEMP "repops-ac25"
+New-Item -ItemType Directory -Force $t | Out-Null
 $h = Join-Path $t "repops-select-harness.exe"
-go test -c -o $h ./internal/cli                              # test binary; not the shipped binary
-$env:REPOPS_SELECT_HARNESS = "1"
-& $h "-test.run=TestSelectHarness"; $LASTEXITCODE            # run the harness
+go test -c -o $h ./internal/cli                      # the test binary; not the shipped binary
+$LASTEXITCODE                                        # expected: 0
 ```
 
-cmd: `set REPOPS_SELECT_HARNESS=1` then `%TEMP%\repops-ac25\repops-select-harness.exe -test.run=TestSelectHarness` and `echo %ERRORLEVEL%`. Terminals: Windows Terminal (version from About), PowerShell in conhost (`conhost.exe powershell`), cmd in conhost (`conhost.exe cmd`); record `$PSVersionTable.PSVersion` / `ver`.
+#### Session setup (in **every** PowerShell window that runs the harness)
 
-Steps (spec AC-25), in each terminal:
+```powershell
+$t = Join-Path $env:TEMP "repops-ac25"; $h = Join-Path $t "repops-select-harness.exe"
+Push-Location $t                                     # any stray file would land in the temp folder
+$env:REPOPS_SELECT_HARNESS = "1"
+$env:TEA_DEBUG = "true"; $env:TEA_TRACE = "trace.log"   # RepOps must ignore both: no file may appear
+function Test-InsertMode { Write-Host -NoNewline "abcdef"; Write-Host -NoNewline ([char]13); Write-Host "XY" }
+$PSVersionTable.PSVersion                            # record
+```
 
-1. Look at the hostile entries: visible escapes; no title change, screen clear, colors, links or bell; U+202E reads left to right; one repository per row; CJK and emoji rows do not wrap.
-2. Counter visible at start, while holding Down to the last entry, while resizing, below 40×8 ("terminal too small") and back.
-3. Type `calc` → exactly `Calculator`, `CALC-legacy`, `my-calc`; type `zzz` → "No repositories match", counter unchanged; with the ABNT2 layout type `é` (dead key) → no toggle/continue/cancel, `é` in the filter; type an AltGr character (e.g. AltGr+Q → `/`) → the character goes into the filter, no action (A-3).
-4. Paste `calc` + line break, and separately a text with a space; record whether the terminal marked the paste and what happened (expected when marked: all text in the filter, no toggle, no continue). In a terminal that does **not** mark pastes, paste `calc⏎3⏎`: expected the view continues and `3` is **not** run or echoed at the prompt afterwards.
-5. Set `$env:REPOPS_SELECT_HARNESS_DELAY = "5s"`, start the harness, hold Space and press Enter during the delay: the view starts with 0 selected and no message. Remove the variable afterwards.
-6. Enter with 0 selected → message, view stays.
-7. Esc (twice with a filter) and, separately, Ctrl+C: prompt back, cursor visible, typed input echoes, arrow keys and paste work in the shell, no leftover colors, scrollback back, cancel message, exit `4`.
-8. Select 2 and press Enter: both full names printed, exit `0`.
-9. `cmd /c "%TEMP%\repops-ac25\repops-select-harness.exe -test.run=TestSelectHarness < nul"` (with the variable set), `& $h "-test.run=TestSelectHarness" > (Join-Path $t "out.txt")`, `& $h "-test.run=TestSelectHarness" | more`: the clear message on stderr, exit `1`, no hang, terminal not raw. Git Bash: `REPOPS_SELECT_HARNESS=1 "$TEMP/repops-ac25/repops-select-harness.exe" -test.run=TestSelectHarness`: record whether the view works or the message appears; never a hang.
+Run the harness with `& $h "-test.run=TestSelectHarness"; $LASTEXITCODE`. Keep the quotes: Windows PowerShell 5.1 splits an unquoted `-test.run=...` at the dot.
 
-Cleanup: `Remove-Item -Recurse -Force $t`; `Remove-Item Env:REPOPS_SELECT_HARNESS`. Nothing is written in the repository and nothing is committed.
+cmd setup (in the cmd window):
+
+```bat
+cd /d "%TEMP%\repops-ac25"
+set REPOPS_SELECT_HARNESS=1
+set TEA_DEBUG=true
+set TEA_TRACE=trace.log
+ver
+```
+
+In cmd, run the harness with `.\repops-select-harness.exe -test.run=TestSelectHarness` and then `echo %ERRORLEVEL%`. Keep the `.\` prefix: cmd can be configured not to search the current folder. The insert-mode check in cmd is `powershell -NoProfile -Command "Write-Host -NoNewline 'abcdef'; Write-Host -NoNewline ([char]13); Write-Host 'XY'"`.
+
+**Terminals:**
+
+- Windows Terminal (record the version from About), with PowerShell;
+- PowerShell in conhost: from any shell, `conhost.exe powershell`;
+- cmd in conhost: `conhost.exe cmd`.
+
+Run the session setup in each window.
+
+**After every view closes** (runs A to E), check the following before the next run:
+
+- the prompt is back and the cursor is visible;
+- typed text echoes, the arrow keys edit the line, and paste works in the shell;
+- there are no leftover colors, and the previous scrollback is back;
+- `Test-InsertMode` (or the cmd line above) prints `XYcdef`. If it prints `XYabcdef`, the terminal was left in insert mode (QA-V70).
+
+#### Steps (spec AC-25 numbering), in each terminal
+
+The steps take five harness runs per terminal:
+
+- run A: steps 1, 2, 3, then 6, then the first two paste cases of 4, then 7 (Esc) (amended after QA-V71: step 6 comes before the pastes, because an unmarked pasted space would select an entry);
+- run B: step 4, unmarked case, only where pastes are not marked;
+- run C: step 5;
+- run D: step 7 (Ctrl+C);
+- run E: step 8.
+
+1. **Run A.** Start the harness. Look at the hostile entries:
+   - the escapes are visible text;
+   - the data causes no title change, screen clear, colors, links or bell;
+   - U+202E reads left to right (it is shown as the escape text);
+   - each repository takes one row;
+   - the Japanese, emoji, ZWJ and combining-mark rows do not wrap.
+2. The counter `0 selected of 212` stays visible:
+   - at the start;
+   - while you hold Down to the last entry;
+   - while you resize the window;
+   - below 40x8, where the view shows "Terminal too small: enlarge it to at least 40x8.";
+   - after you resize back.
+3. Filter checks:
+   - Type `calc`: exactly `CALC-legacy`, `Calculator` and `my-calc` are shown (not `docs`).
+   - Clear with Ctrl+U and type `zzz`: "No repositories match", and the counter is unchanged.
+   - Clear, then with the ABNT2 layout type `é` (dead key): nothing is toggled, continued or cancelled, and `é` is in the filter.
+   - Type an AltGr character (e.g. AltGr+Q gives `/`): it goes into the filter, and no action happens (A-3).
+   - Clear with Ctrl+U.
+4. Paste. Record for each case whether the terminal marked the paste. Prepare the clipboard **in a second PowerShell window**, not in the window that runs the view:
+   - `Set-Clipboard -Value ("calc" + [char]13 + [char]10)`. Paste it into the view. Expected when marked: `calc` is in the filter, and there is no toggle and no continue. Clear with Ctrl+U.
+   - `Set-Clipboard -Value "my calc"`. Paste it into the view. Expected when marked: `my calc` is in the filter, and the space does not toggle. Clear with Ctrl+U.
+   - After these two pastes, check that the counter reads `0 selected of 212`. If it does not, the terminal did not mark a paste and a pasted space toggled an entry (or a pasted line break continued): record what happened, end the run (Ctrl+C, exit `4`; or note the exit `0` if it continued), start the harness again and do step 7 (Esc) in the new run.
+   - **Run B, only in a terminal that did not mark the pastes above:**
+     - Prepare `Set-Clipboard -Value ("calc" + [char]13 + [char]10 + "3" + [char]13 + [char]10)`.
+     - Start the harness, press Space once (1 selected), then paste.
+     - Expected: the view continues, with one name printed and exit `0`, and `3` is **not** echoed or run at the prompt afterwards.
+     - Then do the after-close checks.
+     - In a terminal that marks pastes, record "not applicable": that paste would only enter `calc3` into the filter.
+5. **Run C**, type-ahead (S-11):
+   - PowerShell: `$env:REPOPS_SELECT_HARNESS_DELAY = "5s"`. cmd: `set REPOPS_SELECT_HARNESS_DELAY=5s`.
+   - Start the harness. During the 5-second delay, hold Space and press Enter.
+   - Expected: the view starts with `0 selected`, and the empty-selection message is not shown.
+   - Press Ctrl+C. Expected: exit `4`, and none of the typed input acts at the prompt.
+   - Remove the delay. PowerShell: `Remove-Item Env:REPOPS_SELECT_HARNESS_DELAY`. cmd: `set REPOPS_SELECT_HARNESS_DELAY=`.
+6. (Run A, right after step 3 and before the pastes of step 4.) Press Enter with 0 selected: "Select at least one repository to continue." appears, and the view stays.
+7. Two ways to cancel:
+   - (Run A, end.) Type `calc`, press Esc (the filter clears), then press Esc again. Expected: the cancel message "Selection cancelled; nothing was changed." and exit `4`. Do the after-close checks.
+   - **Run D.** Start the harness and press the **Ctrl+C key**. Expected: the same message and exit `4`. Do the after-close checks.
+8. **Run E.** Start the harness:
+   - Select 2 entries: type `long`, press Space (selects `long-name-...`), press Ctrl+U, move to any other entry and press Space; then press Enter.
+   - Expected: both full names are printed, the 100-character name complete, then an empty line, then `2 repositories selected`, and exit `0`.
+   - Do the after-close checks.
+9. Not a terminal (S-9). Expected each time: the message "this command needs an interactive terminal..." on stderr, the exit code shown, no hang, and afterwards the prompt echoes normally (the terminal is not raw).
+   - PowerShell:
+     ```powershell
+     cmd /c ".\repops-select-harness.exe -test.run=TestSelectHarness < nul"; $LASTEXITCODE             # 1
+     & $h "-test.run=TestSelectHarness" > (Join-Path $t "out.txt"); $LASTEXITCODE                     # 1
+     [string]::IsNullOrEmpty((Get-Content (Join-Path $t "out.txt") -Raw))                              # True
+     & $h "-test.run=TestSelectHarness" | more                                                         # message, no hang
+     $o = & $h "-test.run=TestSelectHarness"; $LASTEXITCODE; [string]::IsNullOrEmpty(-join $o)         # 1, then True
+     ```
+   - cmd:
+     - `.\repops-select-harness.exe -test.run=TestSelectHarness < nul`, then `echo %ERRORLEVEL%` (expected `1`);
+     - `.\repops-select-harness.exe -test.run=TestSelectHarness > out.txt`, then `echo %ERRORLEVEL%` (expected `1`);
+     - `.\repops-select-harness.exe -test.run=TestSelectHarness | more` (expected: the message, no hang).
+   - Git Bash (once, optional). In PowerShell, print the command line:
+     ```powershell
+     Write-Output ("REPOPS_SELECT_HARNESS=1 '" + ($h -replace '\\', '/') + "' -test.run=TestSelectHarness; echo exit=" + '$?')
+     ```
+     Paste that line into Git Bash (mintty). Record whether the view works or the message appears (exit `1`). It must never hang.
+10. Caps Lock and Num Lock (QA-V52). Once, in Windows Terminal, turn **both** on and repeat runs A, D and E (without the paste and dead-key cases). Expected: the same results, with the keys working as before. With Caps Lock on, `calc` is typed as `CALC` and shows the same three matches (matching ignores ASCII case).
+11. No file (AC-15, A-6). At the end, in PowerShell, run `Get-ChildItem -Name $t`. Expected: only `repops-select-harness.exe` and `out.txt` (no `trace.log`, no `bubbletea-panic-*.log`). In cmd, use `dir /b`.
+
+**Evidence on #11 (counts and pass/fail only; no screenshots needed):**
+
+- date, commit, OS build, Go version;
+- per terminal:
+  - the terminal and its version, and the PowerShell version or `ver`;
+  - steps 1-9 and 11 pass/fail;
+  - exit codes (step 4 run B `0` or "not applicable", step 5 `4`, step 7 run A `4` and run D `4`, step 8 `0`, step 9 each `1`);
+  - pastes marked: yes/no;
+  - for each paste case in a terminal that does not mark pastes: what happened, in words (spec AC-25 step 4), without pasting terminal output;
+  - insert-mode check: `XYcdef` each time, yes/no;
+- step 10 pass/fail;
+- the Git Bash result.
+
+Any failure is described in words, without pasting terminal output.
+
+#### Cleanup (each PowerShell window; close the cmd window)
+
+```powershell
+Pop-Location
+Remove-Item Env:REPOPS_SELECT_HARNESS, Env:TEA_DEBUG, Env:TEA_TRACE -ErrorAction SilentlyContinue
+Remove-Item Env:REPOPS_SELECT_HARNESS_DELAY -ErrorAction SilentlyContinue
+```
+
+Finally, in the preparation window:
+
+```powershell
+Remove-Item -Recurse -Force (Join-Path $env:TEMP "repops-ac25")
+Remove-Item Env:GOTOOLCHAIN -ErrorAction SilentlyContinue
+git status --short                                   # expected: no output; nothing is committed
+```
 
 ### 9.2 AC-27 — live, machine account only, read-only (after slice 5, owner approval before the run)
 
@@ -503,8 +659,19 @@ Follows the corrected UC-02 live procedure ([validation-uc-02-slice-3.md](../../
 
 "Shipped binary" = the production binary built from `./cmd/repops` at the checked commit (no release pipeline exists yet; A-8).
 
+> **Reviewed in slice 5 (not run).** The procedure matches the shipped command:
+>
+> - the command is `repops select`, with no flags;
+> - the view is drawn on stdout, and only stdout and stdin must be a terminal, so redirecting stderr is allowed (A-11);
+> - exit codes are `0` after continue and `4` after the Ctrl+C key;
+> - the cancel message "Selection cancelled; nothing was changed." contains `cancelled`;
+> - the counter reads `N selected of T`, and `repops list` ends with `N repositories`.
+>
+> Two lines were added to the procedure: the commit check, and a fallback for a shell that also redirects stdout when stderr is redirected. After QA-V72, both `Select-String` lines use `-Quiet`, so they print only `True`/`False` and never a matching line (as in the corrected UC-02 procedure).
+
 ```powershell
 $env:GOTOOLCHAIN = "local"
+git status --short; git rev-parse --short HEAD                # clean tree; record the commit
 $d = Join-Path $env:TEMP "repops-ac27"; New-Item -ItemType Directory -Force $d | Out-Null
 go build -o "$d\repops.exe" ./cmd/repops                      # no build tags
 & "$d\repops.exe" logout
@@ -513,10 +680,10 @@ go build -o "$d\repops.exe" ./cmd/repops                      # no build tags
 notepad "$d\list1.txt"                                        # keep open for the visual comparison
 & "$d\repops.exe" select 2> "$d\select1-err.txt"; $LASTEXITCODE                 # select 2, Enter → 2 names, exit 0
 & "$d\repops.exe" select 2> "$d\select2-err.txt"; $LASTEXITCODE                 # Ctrl+C → exit 4
-Select-String -Path "$d\select2-err.txt" -SimpleMatch "cancelled"               # cancel message present
+Select-String -Path "$d\select2-err.txt" -SimpleMatch "cancelled" -Quiet        # True: cancel message present
 & "$d\repops.exe" list > "$d\list2.txt" 2> "$d\list2-err.txt"
 (Get-FileHash "$d\list1.txt").Hash -eq (Get-FileHash "$d\list2.txt").Hash       # True: nothing changed
-Select-String -Path "$d\*.txt" -Pattern 'gh[opsur]_|github_pat_|Bearer'         # no match (list and select stderr)
+Select-String -Path "$d\*.txt" -Pattern 'gh[opsur]_|github_pat_|Bearer' -Quiet  # False: no token pattern (never prints a match)
 & "$d\repops.exe" logout; Remove-Item -Recurse -Force $d
 ```
 
@@ -524,7 +691,7 @@ Checks (QA-P3-10):
 
 1. **Same names as `repops list`** (spec AC-27): in the first `select` run the owner scrolls the view (PgDn/End) and compares the names **visually** with `list1.txt` open in Notepad: same names, same order, and the counter total "of N" equals the `list` total. Recorded as pass/fail only.
 2. The two printed names are compared **visually** with `list1.txt`. No repository name is typed or pasted into the shell (PSReadLine keeps a persistent history file outside the temporary folder).
-3. Exit codes `0` and `4`; the cancel message is in `select2-err.txt` (stderr redirection is allowed, A-11; stdout stays the terminal).
+3. Exit codes `0` and `4`; the cancel message is in `select2-err.txt` (stderr redirection is allowed, A-11; stdout stays the terminal). If a `select` line ends at once with exit `1` and no view, and its stderr file holds the "needs an interactive terminal" message, the shell redirected stdout too: run that line again without `2> ...` and check the exit code and the cancel message on screen (amended in slice 5).
 4. The two listings are identical (read-only); no token pattern in any captured file, `select` stderr included.
 5. No screenshots of the view or of the printed names are posted; evidence is counts and pass/fail only (QA-V42).
 

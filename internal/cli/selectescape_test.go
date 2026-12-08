@@ -168,17 +168,34 @@ func hostileFixture() []model.RepoSnapshot {
 //
 // QA-V63: it runs under every TERM of termMatrix, because the renderer
 // picks some sequences from TERM.
+//
+// QA-V69: the TERM pin (pinTerm) and the matrix must take effect, so the
+// TERM-dependent allowlist entries are really exercised: REP (chosen only
+// for kitty, wezterm and alacritty) must appear under those TERM values,
+// and in at least one run. If the pin were dropped or the matrix shrunk,
+// this fails. (Insert mode, chosen with TERM unset, depends on frame timing
+// and is not asserted.)
 func TestViewHostileText(t *testing.T) {
+	rep := allowlistEntry(t, "repeat the preceding character (REP)")
+	sawREP := false
 	for _, term := range termMatrix {
 		for _, w := range []int{40, 80} {
 			t.Run(fmt.Sprintf("TERM=%q/%d columns", term, w), func(t *testing.T) {
-				testViewHostileText(t, term, w)
+				seen := testViewHostileText(t, term, w)
+				hasREP := slices.ContainsFunc(seen, rep.MatchString)
+				sawREP = sawREP || hasREP
+				if (term == "kitty" || term == "wezterm" || term == "alacritty") && !hasREP {
+					t.Fatalf("TERM=%s: no REP in the stream: %q", term, seen)
+				}
 			})
 		}
 	}
+	if !sawREP {
+		t.Fatal("no run of the TERM matrix exercised REP: the TERM pin or the matrix has no effect")
+	}
 }
 
-func testViewHostileText(t *testing.T, term string, w int) {
+func testViewHostileText(t *testing.T, term string, w int) []string {
 	entries := hostileFixture()
 	// Many plain entries after the hostile ones exercise scrolling.
 	entries = append(entries, viewMany(150)...)
@@ -244,6 +261,7 @@ func testViewHostileText(t *testing.T, term string, w int) {
 			t.Fatalf("mouse or focus reporting sequence: %q", q)
 		}
 	}
+	return seen
 }
 
 // The stream checker itself catches what it must (it is the AC-19 oracle).
