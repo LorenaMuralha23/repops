@@ -32,7 +32,7 @@ RepOps is also an experiment in **Spec-Driven Development with a team of AI agen
 
 ## Development
 
-> **Status: in development.** Connecting a GitHub account ([#9](https://github.com/LorenaMuralha23/repops/issues/9)) and listing owned repositories ([#10](https://github.com/LorenaMuralha23/repops/issues/10)) are done; interactive selection ([#11](https://github.com/LorenaMuralha23/repops/issues/11)) is specified and next to be built.
+> **Status: in development.** Connecting a GitHub account ([#9](https://github.com/LorenaMuralha23/repops/issues/9)), listing owned repositories ([#10](https://github.com/LorenaMuralha23/repops/issues/10)) and interactive selection ([#11](https://github.com/LorenaMuralha23/repops/issues/11)) are done; bulk execution safety ([#12](https://github.com/LorenaMuralha23/repops/issues/12)) is next.
 >
 > - `repops login` connects RepOps to your GitHub account with GitHub's device flow. It asks for the `repo` permission, which grants full access to all your public and private repositories. You approve the access on GitHub's own page (`https://github.com/login/device`) with the code RepOps shows. Only enter codes that you started yourself in RepOps. Press Ctrl+C while it waits to cancel; nothing is saved. If you are already connected, it says so and changes nothing.
 > - `repops logout` removes the stored GitHub credential from the system keychain, offline.
