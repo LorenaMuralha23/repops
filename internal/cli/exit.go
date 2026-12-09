@@ -10,7 +10,7 @@ const (
 	// ExitUsage: invalid invocation, detected before anything else starts.
 	ExitUsage = 2
 	// ExitPartial: at least one success and at least one failure. Batch
-	// operations only (UC-06); unused until then.
+	// operations only (UC-06): the exit status of runBatch.
 	ExitPartial = 3
 	// ExitCancelled: cancelled before any repository was processed.
 	ExitCancelled = 4

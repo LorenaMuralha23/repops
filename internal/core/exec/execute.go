@@ -39,6 +39,12 @@ type Config struct {
 	// is only redacted.
 	EarlierAccess ports.Secret
 	Observer      Observer
+	// OnCredentials, if set, is called on the executing goroutine with the
+	// credential values of the run as soon as they are known: first the session
+	// and earlier tokens, then, after the pre-execution check, the complete set
+	// with the renewed pair. It lets the caller redact what it writes during the
+	// run (the progress lines) with the same values as the report.
+	OnCredentials func([]ports.Secret)
 }
 
 // handoff is a confirmed set as plain values. Execute is its only production
@@ -159,9 +165,11 @@ func run(ctx context.Context, h handoff, cfg Config) (report Report) {
 func (b *batch) prepare(report *Report) {
 	// Known even if the check does not return.
 	report.Credentials = []ports.Secret{b.cfg.Session.Access, b.cfg.EarlierAccess}
+	b.credentialsKnown(report.Credentials)
 	session, credentials, err := auth.PreExecution(b.ctx, b.cfg.Store, b.cfg.Gateway,
 		b.cfg.Session, b.cfg.EarlierAccess)
 	report.Credentials = credentials
+	b.credentialsKnown(credentials)
 
 	var (
 		unreadable *auth.CredentialReadError
@@ -198,6 +206,12 @@ func (b *batch) halted(stop *Stop) bool {
 		return false
 	}
 	return true
+}
+
+func (b *batch) credentialsKnown(c []ports.Secret) {
+	if b.cfg.OnCredentials != nil {
+		b.cfg.OnCredentials(c)
+	}
 }
 
 func (b *batch) interrupted() bool { return b.ctx.Err() != nil }

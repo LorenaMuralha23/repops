@@ -10,6 +10,7 @@ import (
 	"github.com/LorenaMuralha23/repops/internal/adapters/github"
 	"github.com/LorenaMuralha23/repops/internal/adapters/keychain"
 	"github.com/LorenaMuralha23/repops/internal/cli"
+	"github.com/LorenaMuralha23/repops/internal/core/ports"
 )
 
 func main() {
@@ -34,7 +35,11 @@ func run(ctx context.Context) int {
 		fmt.Fprintln(os.Stderr, "repops: internal error: the keychain store could not be set up.")
 		return cli.ExitFailure
 	}
-	return cli.Run(ctx, os.Args[1:], os.Stdout, os.Stderr, cli.Deps{
-		Store: store, Gateway: github.New(), GOOS: runtime.GOOS, Terminal: cli.OSTerminal(),
-	})
+	return cli.Run(ctx, os.Args[1:], os.Stdout, os.Stderr, productionDeps(store))
+}
+
+// productionDeps is what the commands get. GOOS is the real system, which
+// selects the form of the restore commands in the batch report (UC-06 plan §7.1).
+func productionDeps(store ports.CredentialStore) cli.Deps {
+	return cli.Deps{Store: store, Gateway: github.New(), GOOS: runtime.GOOS, Terminal: cli.OSTerminal()}
 }

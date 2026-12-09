@@ -152,6 +152,7 @@ func hostilePOSIX() []string {
 		"/backups/a`echo INJECTED`b", "/backups/100%", "/backups/%PATH%", "/backups/a&b", "/backups/a;b",
 		"/backups/a(b)", "/backups/a|b", "/backups/a^b", "/backups/a!b", "/backups/a>b", "/backups/a<b",
 		"/backups/a*b?c[d]", "/backups/~", "/backups/#x", `/backups/a\b`, `/backups/a\'b`, "/backups/{a,b}",
+		`/backups/a\\b`, `/backups/a\\`, `/backups/\\\\x`,
 		"/backups/a'b", "/backups/'", "/backups/''", "/backups/a'; echo INJECTED; '",
 		"/backups/a' && echo INJECTED && 'b", `/backups/a" ; echo INJECTED ; "b`, `/backups/"`,
 		"/backups/" + q(0x201c) + "; echo INJECTED; " + q(0x201d),
@@ -162,7 +163,9 @@ func hostilePOSIX() []string {
 	return append(paths, "/backups/"+q(0x201f), "/backups/caf\u00e9 \u4e2d")
 }
 
-// The POSIX form, in the system's sh (Git's sh on Windows).
+// The POSIX form, in the system's sh (Git's sh on Windows). Limitation: Git
+// Bash is also a shell a Windows user may paste the double-quoted form into;
+// there a UNC path loses a backslash and "!" can be expanded (QA-V96, plan 7.1).
 func TestRestoreCommandsInPOSIXShell(t *testing.T) {
 	sh, err := exec.LookPath("sh")
 	if err != nil {
@@ -177,7 +180,14 @@ func TestRestoreCommandsInPOSIXShell(t *testing.T) {
 		}
 		for i, line := range commandLines(quoted) {
 			t.Run(fmt.Sprintf("%q/%d", p, i), func(t *testing.T) {
-				runShell(t, env, exec.Command(sh, "-c", line), wantArgs(p)[i])
+				// From a script file, not "sh -c": on Windows Git's sh parses a
+				// command-line argument itself and collapses a double backslash
+				// before the shell sees it (QA-V95).
+				file := filepath.Join(filepath.Dir(env.work), "line.sh")
+				if err := os.WriteFile(file, []byte(line+"\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				runShell(t, env, exec.Command(sh, filepath.ToSlash(file)), wantArgs(p)[i])
 			})
 		}
 	}

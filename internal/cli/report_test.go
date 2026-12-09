@@ -518,3 +518,34 @@ func TestReportCodeWritesNoFile(t *testing.T) {
 		}
 	}
 }
+
+// QA-V99: a stop reason that no entry carries still gets its next step, and the
+// wait is written rounded to the second, or as it is under one second.
+func TestReportStopReasonWithoutAnEntryGetsItsNextStep(t *testing.T) {
+	out := renderReportFor("linux", exec.Report{
+		Entries: []exec.Entry{entryOf(1, status.Succeeded, "")},
+		Stop:    exec.Stop{Reason: exec.ReasonRateLimit},
+	})
+	if !strings.Contains(out, "  - rate limit reached: run again after the retry-after time") {
+		t.Errorf("no next step for the stop reason:\n%s", out)
+	}
+}
+
+func TestRetryTextRounding(t *testing.T) {
+	for _, tc := range []struct {
+		in   exec.Retry
+		want string
+	}{
+		{exec.Retry{}, ""},
+		{exec.Retry{Wait: 500 * time.Millisecond}, "500ms"},
+		{exec.Retry{Wait: time.Second}, "1s"},
+		{exec.Retry{Wait: 1400 * time.Millisecond}, "1s"},
+		{exec.Retry{Wait: 1500 * time.Millisecond}, "2s"},
+		{exec.Retry{Wait: 90 * time.Second}, "1m30s"},
+		{exec.Retry{At: resetAt, Wait: time.Hour}, resetAt.UTC().Format(time.RFC3339)},
+	} {
+		if got := retryText(tc.in); got != tc.want {
+			t.Errorf("retryText(%+v) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}

@@ -169,7 +169,8 @@ func TestRestoreLines(t *testing.T) {
 			t.Errorf("no PowerShell note:\n%s", ps)
 		}
 		dq := strings.Join(restoreLines("windows", []string{`C:\a b`}, identity), "\n")
-		if strings.Contains(dq, "PowerShell") || !strings.Contains(dq, `git clone "C:\a b" NEW_FOLDER`) {
+		if strings.Contains(dq, "PowerShell only") || !strings.Contains(dq, "These commands are for PowerShell or cmd.") ||
+			!strings.Contains(dq, `git clone "C:\a b" NEW_FOLDER`) {
 			t.Errorf("double-quoted form:\n%s", dq)
 		}
 	})
