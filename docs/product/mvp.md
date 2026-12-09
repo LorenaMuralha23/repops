@@ -1,6 +1,6 @@
 # MVP Scope
 
-> **Status: Approved decision** for scope ([D-017](../decisions.md), [D-018](../decisions.md)), 2026-12-05. MVP rules refined in [D-019](../decisions.md) and [D-020](../decisions.md) after QA review, and adjusted by [D-022/D-023](../decisions.md) after Architecture and by [D-024/D-028/D-030/D-032/D-034..D-037](../decisions.md) after the PoCs and QA rounds 3–4. Detailed behavior lives in [requirements.md](requirements.md) and [business-rules.md](business-rules.md) (Approved requirement, D-021, amended by D-022/D-023/D-024/D-028/D-030/D-032/D-034/D-035/D-036/D-037). No stack or architecture here (DEV, Architecture phase). Sources: [discovery.md](discovery.md), [reference-analysis.md](reference-analysis.md).
+> **Status: Approved decision** for scope ([D-017](../decisions.md), [D-018](../decisions.md)), 2026-12-05. MVP rules refined in [D-019](../decisions.md) and [D-020](../decisions.md) after QA review, and adjusted by [D-022/D-023](../decisions.md) after Architecture and by [D-024/D-028/D-030/D-032/D-034..D-037](../decisions.md) after the PoCs and QA rounds 3–4. Outcome and exit-status exceptions amended by [D-054](../decisions.md); terminal menu added by [D-055](../decisions.md). Detailed behavior lives in [requirements.md](requirements.md) and [business-rules.md](business-rules.md) (Approved requirement, D-021, amended by D-022/D-023/D-024/D-028/D-030/D-032/D-034/D-035/D-036/D-037). No stack or architecture here (DEV, Architecture phase). Sources: [discovery.md](discovery.md), [reference-analysis.md](reference-analysis.md).
 
 ## Rationale
 
@@ -24,6 +24,8 @@
 | UC-10 | Bulk edit descriptions and topics | After increment 2 | Deferred (D-017) |
 | UC-11 | Archive repositories | After increment 2 | Deferred (D-017) |
 | UC-12 | README extensions: language choice, merge with an existing README, batch generation, generated visuals | Later | Suggestion |
+
+**Terminal menu (Approved decision, [D-055](../decisions.md)):** an interactive terminal menu with the owner's logo, from which the user picks an operation, is part of the MVP ([#42](https://github.com/LorenaMuralha23/repops/issues/42)). It is built after UC-04 and UC-05 ([#13](https://github.com/LorenaMuralha23/repops/issues/13), [#14](https://github.com/LorenaMuralha23/repops/issues/14)) and adds no new operation. Its spec is still to be written; it settles how the menu is opened (the owner's example: running `repops`).
 
 **Out of scope (Suggestion, no discovery evidence yet, H-5):** organization and collaborator repositories (Q-10), operation history/audit, natural-language requests, portfolio analysis, web UI (D-003).
 

@@ -1,6 +1,6 @@
 # ADR-0008: Exit Status Codes and Crash Handling
 
-- **Status:** Accepted (D-023), 2026-12-05. Crash handler (item 3) amended by D-024 (2026-12-05), D-034(2) and D-035 (2026-12-06)
+- **Status:** Accepted (D-023), 2026-12-05. Crash handler (item 3) amended by D-024 (2026-12-05), D-034(2) and D-035 (2026-12-06). Item 1 amended by D-054 (2026-12-08)
 - **Issue:** [#8](https://github.com/LorenaMuralha23/repops/issues/8)
 
 ## Context
@@ -19,7 +19,7 @@ NFR-05 (amended by D-023) defines five mutually exclusive classes. NFR-04 forbid
    | `3` | Partial failure: at least one `succeeded` and at least one `failed` / `not executed` / `unknown` |
    | `0` | Success: every outcome `succeeded` or `skipped`, including nothing to do and an empty account |
 
-   Interruption or crash during execution is classified by outcomes (`1` or `3`), never cancelled (D-024).
+   Interruption or crash during execution is classified by outcomes (`1` or `3`), never cancelled (D-024). Exception (amended by D-054): an interruption that left nothing undone (during or after the last repository, every outcome `succeeded` or `skipped`) is `0`; this does not apply to a crash.
 2. `core/status.Classify(phase, outcomes)` is a pure function. `cmd/repops` is the only place that calls `os.Exit`.
 3. **Crash handler** (QA-A07; amended by D-024, QA-A20(2); BR-14, BR-19, NFR-05). `main` defers a `recover()` that:
    - prints a short English error, without a stack trace;
