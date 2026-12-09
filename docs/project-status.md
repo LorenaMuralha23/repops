@@ -20,7 +20,7 @@
 
 ## In progress
 
-- **#12 UC-06 Bulk execution safety and result report** — spec approved (D-054): [uc-06](specs/uc-06-execution-safety-and-report.md); [QA review](qa/spec-review-uc-06.md). Implementation plan approved (D-056): [plan](architecture/plans/uc-06-implementation-plan.md). Slice 1 (foundations) implemented and QA-approved ([validation](qa/validation-uc-06-slice-1.md)); next: slice 2 (executor without copy), after the slice 1 merge.
+- **#12 UC-06 Bulk execution safety and result report** — spec approved (D-054): [uc-06](specs/uc-06-execution-safety-and-report.md); [QA review](qa/spec-review-uc-06.md). Implementation plan approved (D-056): [plan](architecture/plans/uc-06-implementation-plan.md). Slice 1 (foundations) implemented and QA-approved ([validation](qa/validation-uc-06-slice-1.md)); Slice 2 (executor without copy) implemented and QA-approved ([validation](qa/validation-uc-06-slice-2.md)); next: slice 3 (copy gate), after the slice 2 merge. No caller of the executor may be added before slice 4 handles interrupts (QA-V80); open test gaps QA-V81 and QA-V82.
 
 ## Pending decisions
 

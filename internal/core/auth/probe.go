@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 
 	"github.com/LorenaMuralha23/repops/internal/core/ports"
 	"github.com/LorenaMuralha23/repops/internal/core/text"
@@ -38,30 +39,89 @@ func ProbeForbidden(ctx context.Context, gw ports.GitHubGateway, access ports.Se
 	if forbidden.SSO {
 		return &AccessRestrictedError{Detail: text.Sanitize(ssoDetail)}
 	}
-	if ctx.Err() != nil {
+	reach, err := ProbeAccess(ctx, gw, access, required)
+	switch {
+	case ctx.Err() != nil:
+		// A listing stops at an interrupt, whatever the probe answered.
 		return ErrInterrupted
+	case reach == ReachGlobal:
+		return err
+	default:
+		return &AccessRestrictedError{Detail: forbidden.Detail, Undetermined: true}
+	}
+}
+
+// Reach is how far a 403 goes, as the ADR-0005 item 4a probe found. The zero
+// value is no result.
+type Reach int
+
+const (
+	// ReachGlobal: the credential or account is affected (BR-18).
+	ReachGlobal Reach = iota + 1
+	// ReachRepository: the credential works and has every required scope.
+	ReachRepository
+	// ReachUndetermined: the probe could not tell.
+	ReachUndetermined
+)
+
+func (r Reach) String() string {
+	switch r {
+	case ReachGlobal:
+		return "ReachGlobal"
+	case ReachRepository:
+		return "ReachRepository"
+	case ReachUndetermined:
+		return "ReachUndetermined"
+	default:
+		return "Reach(" + strconv.Itoa(int(r)) + ")"
+	}
+}
+
+// ProbeAccess sends the one read-only GET /user that classifies a 403
+// (ADR-0005 item 4a rows 4 and 5). required are the scopes the operation needs.
+//
+//   - ReachGlobal, with its cause: ports.ErrRejected, *ports.RateLimitError,
+//     *AccessRestrictedError (a 403) or ErrPermissionRemoved.
+//   - ReachRepository or ReachUndetermined, with a nil error.
+//   - No Reach and ErrInterrupted: ctx was cancelled and no answer arrived.
+//
+// An answer that did arrive is classified even if ctx was cancelled meanwhile,
+// so an interrupt never hides a batch stop. A deadline is a failed probe, not
+// an interrupt.
+func ProbeAccess(ctx context.Context, gw ports.GitHubGateway, access ports.Secret,
+	required []string) (Reach, error) {
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return 0, ErrInterrupted
 	}
 	user, err := gw.GetUser(ctx, access)
 	var (
 		rateLimit  *ports.RateLimitError
+		forbidden  *ports.ForbiddenError
 		unexpected *ports.UnexpectedError
 	)
 	switch {
-	case ctx.Err() != nil:
-		return ErrInterrupted
 	case errors.Is(err, ports.ErrRejected):
-		return ports.ErrRejected
+		return ReachGlobal, ports.ErrRejected
 	case errors.As(err, &rateLimit):
-		return rateLimit
+		return ReachGlobal, rateLimit
+	case errors.As(err, &forbidden):
+		return ReachGlobal, &AccessRestrictedError{Detail: forbidden.Detail}
 	case errors.As(err, &unexpected) && unexpected.Status == 403:
-		return &AccessRestrictedError{Detail: unexpected.Detail}
+		return ReachGlobal, &AccessRestrictedError{Detail: unexpected.Detail}
+	// An untyped 401 or 429 means the same as the typed error (fail closed).
+	case errors.As(err, &unexpected) && unexpected.Status == 401:
+		return ReachGlobal, ports.ErrRejected
+	case errors.As(err, &unexpected) && unexpected.Status == 429:
+		return ReachGlobal, &ports.RateLimitError{Step: unexpected.Step, Secondary: true}
+	case err != nil && errors.Is(ctx.Err(), context.Canceled):
+		return 0, ErrInterrupted
 	case err != nil:
-		return &AccessRestrictedError{Detail: forbidden.Detail, Undetermined: true}
+		return ReachUndetermined, nil
 	}
 	for _, scope := range required {
 		if !slices.Contains(user.Scopes, scope) {
-			return ErrPermissionRemoved
+			return ReachGlobal, ErrPermissionRemoved
 		}
 	}
-	return &AccessRestrictedError{Detail: forbidden.Detail, Undetermined: true}
+	return ReachRepository, nil
 }

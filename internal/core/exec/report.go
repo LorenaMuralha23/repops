@@ -1,0 +1,95 @@
+package exec
+
+import (
+	"time"
+
+	"github.com/LorenaMuralha23/repops/internal/core/model"
+	"github.com/LorenaMuralha23/repops/internal/core/status"
+	"github.com/LorenaMuralha23/repops/internal/core/text"
+)
+
+// Reason is why a repository did not succeed, from the closed list of UC-06
+// §4.11. Empty means no reason (succeeded). The reason of a repository skipped
+// by BR-13 is the text of its plan.SkipReason.
+type Reason string
+
+const (
+	ReasonChangedSincePreview    Reason = "changed since preview"
+	ReasonRevalidationFailed     Reason = "revalidation could not be completed"
+	ReasonForbidden              Reason = "remote authorization refused (HTTP 403)"
+	ReasonNetwork                Reason = "network error"
+	ReasonNotFound               Reason = "repository not found"
+	ReasonRefused                Reason = "refused by GitHub"
+	ReasonNotApplied             Reason = "change not applied"
+	ReasonInternalError          Reason = "internal error"
+	ReasonVerify                 Reason = "verify on GitHub"
+	ReasonCredentialRejected     Reason = "credential rejected"         // batch stop
+	ReasonRateLimit              Reason = "rate limit reached"          // batch stop
+	ReasonAccessRestricted       Reason = "access restricted by GitHub" // batch stop
+	ReasonInsufficientPermission Reason = "insufficient permission"     // batch stop
+)
+
+// Phrase is a fixed detail phrase of UC-06 §4.11. Under "verify on GitHub" the
+// phrase can also be the text of a batch-stop reason.
+type Phrase string
+
+const (
+	PhraseForbidden             Phrase = "remote authorization refused (HTTP 403)"
+	PhraseForbiddenUndetermined Phrase = "remote authorization refused (HTTP 403); cause could not be determined"
+	PhraseNetwork               Phrase = "network error"
+	PhraseUnexpected            Phrase = "unexpected response from GitHub"
+	PhraseTryAgainLater         Phrase = "try again later"
+	PhraseCauseUndetermined     Phrase = "cause could not be determined"
+	PhrasePermissionRemoved     Phrase = "a required permission was removed"
+	PhraseSSO                   Phrase = "single sign-on authorization required"
+)
+
+// Detail narrows a reason. It is one of: a phrase; a phrase followed by text;
+// or GitHub's message alone (S-8). The renderer joins the two, and still
+// redacts and sanitizes the text.
+type Detail struct {
+	Phrase Phrase
+	Text   text.SafeText
+}
+
+// Retry is the "retry after" field of a rate limit: the reset time, the wait,
+// or neither when GitHub gave none. It is only reported (D-020).
+type Retry struct {
+	At   time.Time
+	Wait time.Duration
+}
+
+// Entry is the result of one selected repository.
+type Entry struct {
+	// Repo is the confirmed snapshot; its strings are raw GitHub text.
+	Repo    model.RepoSnapshot
+	Outcome status.Outcome
+	Reason  Reason
+	Detail  Detail
+	Retry   Retry
+}
+
+// Stop is what stopped the batch (BR-18); the zero value means nothing did.
+type Stop struct {
+	Reason Reason
+	Retry  Retry
+}
+
+// Report is the result of an execution: one entry per selected repository, in
+// display order.
+type Report struct {
+	Entries []Entry
+	Stop    Stop
+	// InternalError: the execution was refused. The exit status is then never
+	// success.
+	InternalError bool
+}
+
+// Class is the exit class of the run (UC-06 §5).
+func (r Report) Class() status.Class {
+	outcomes := make([]status.Outcome, len(r.Entries))
+	for i, e := range r.Entries {
+		outcomes[i] = e.Outcome
+	}
+	return status.Classify(outcomes, r.InternalError)
+}
