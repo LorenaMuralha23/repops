@@ -69,6 +69,9 @@ func TestMain(m *testing.M) {
 	if os.Getenv(argvHelperEnv) == "1" {
 		os.Exit(runArgvHelper())
 	}
+	if scenario, ok := os.LookupEnv(batchChildEnv); ok {
+		os.Exit(runBatchChild(scenario))
+	}
 	if scenario, ok := os.LookupEnv(childEnv); ok {
 		os.Exit(runSelectChild(scenario, os.Getenv(childSentinelEnv)))
 	}

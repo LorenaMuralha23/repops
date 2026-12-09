@@ -6,8 +6,8 @@
 
 | | |
 |---|---|
-| Phase | **MVP implementation** — UC-01 (#9), UC-02 (#10) and UC-03 (#11) delivered; UC-06 (#12) spec and implementation plan approved |
-| Current objective | Implement UC-06 in 6 slices per the approved plan (D-056) |
+| Phase | **MVP implementation** — UC-01 (#9), UC-02 (#10) and UC-03 (#11) delivered; UC-06 (#12) implemented (all six slices), awaiting owner approval |
+| Current objective | Close #12 (owner approval), then #13 and #14 |
 | Active Issue | #12 UC-06: Bulk execution safety and result report |
 | Repository | https://github.com/LorenaMuralha23/repops |
 | Board | https://github.com/users/LorenaMuralha23/projects/14 |
@@ -20,7 +20,7 @@
 
 ## In progress
 
-- **#12 UC-06 Bulk execution safety and result report** — spec approved (D-054): [uc-06](specs/uc-06-execution-safety-and-report.md); [QA review](qa/spec-review-uc-06.md). Implementation plan approved (D-056): [plan](architecture/plans/uc-06-implementation-plan.md). Slice 1 (foundations) implemented and QA-approved ([validation](qa/validation-uc-06-slice-1.md)); Slice 2 (executor without copy) implemented and QA-approved ([validation](qa/validation-uc-06-slice-2.md)); Slices 1 to 5 implemented and QA-approved ([slice 4](qa/validation-uc-06-slice-4.md), [slice 5](qa/validation-uc-06-slice-5.md)); slice 5 adds the report renderer and the restore commands (checked in real shells). Interrupt notice rule: D-058 (shown only if something was cut short; also for output failure). Next: slice 6 (`runBatch` wiring: signals, progress line, SIGPIPE, exit code, crash message on stderr, child-process test), after the slice 5 merge. No production caller of the executor before slice 6. Carried: QA-V86, V87, V93 (#14 copier contract); QA-V92, V95, V96, V99..V101 (slice 6 or later); QA-V94 (shared sanitizer gap) in a separate Issue.
+- **#12 UC-06 Bulk execution safety and result report** — spec approved (D-054): [uc-06](specs/uc-06-execution-safety-and-report.md); [QA review](qa/spec-review-uc-06.md). Implementation plan approved (D-056): [plan](architecture/plans/uc-06-implementation-plan.md). Slice 1 (foundations) implemented and QA-approved ([validation](qa/validation-uc-06-slice-1.md)); Slice 2 (executor without copy) implemented and QA-approved ([validation](qa/validation-uc-06-slice-2.md)); All six slices implemented and QA-approved ([slice 5](qa/validation-uc-06-slice-5.md), [slice 6](qa/validation-uc-06-slice-6.md)); slice 6 wires `runBatch` (signals, progress line, SIGPIPE, exit status, crash message on stderr, child-process tests on Windows). Interrupt notice rule: D-058. Owner items at the slice 6 gate: QA-V104 (extra stderr line when the report cannot be written; not in the spec) and QA-V107 (plan §6.7/§7.1 edits). There is still no production caller of `runBatch`; #13 and #14 add it and must re-verify: pass `Deps.GOOS`, the session and the earlier token; set `OnCredentials`; real copier contract (QA-V86, V87, V93); Unix child tests, SIGPIPE and `-race` in CI; a real closed pipe on Windows; the owner's real-terminal look at the report; declined confirmation gives exit 4. Closing #12 needs the owner's approval. QA-V94 is #50.
 
 ## Pending decisions
 

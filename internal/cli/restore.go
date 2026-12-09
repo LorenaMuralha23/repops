@@ -111,8 +111,12 @@ func restoreLines(goos string, copyPaths []string, clean func(string) string) []
 	}
 	lines = append(lines,
 		"  NEW_FOLDER is the folder to create. NEW_REMOTE_URL is the URL of an empty repository you created.")
-	if kind == quotePowerShell {
+	switch kind {
+	case quotePowerShell:
 		lines = append(lines, "  These commands are for PowerShell only. Do not run them in cmd.")
+	case quoteWindowsDouble:
+		// QA-V96: in Git Bash the same text can lose a backslash of a UNC path.
+		lines = append(lines, "  These commands are for PowerShell or cmd.")
 	}
 	lines = append(lines, "  To restore a working copy:", "    "+restoreCommands(quoted)[0],
 		"  To re-publish every branch and every tag:", "    "+restoreCommands(quoted)[1], "    "+restoreCommands(quoted)[2])
