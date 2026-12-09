@@ -155,21 +155,24 @@ func TestCrashBeforeTheFirstRepository(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		script func(*harness, *exec.Config)
+		// credentials: the panic is inside or after the credential check, so the
+		// run's token is already known for redaction (QA-V91 (2)).
+		credentials bool
 	}{
-		{"the hand-off check", func(h *harness, c *exec.Config) { c.Operation = panicKind{h.fake} }},
-		{"reading the credential", func(h *harness, c *exec.Config) { c.Store = panicStore{h.store} }},
+		{"the hand-off check", func(h *harness, c *exec.Config) { c.Operation = panicKind{h.fake} }, false},
+		{"reading the credential", func(h *harness, c *exec.Config) { c.Store = panicStore{h.store} }, true},
 		{"the refresh", func(h *harness, _ *exec.Config) {
 			h.expiring()
 			h.during = func(context.Context, string, int64) { panic(panicValue) }
-		}},
+		}, true},
 		{"saving the renewed credential", func(h *harness, _ *exec.Config) {
 			h.expiring()
 			h.gw.Refreshes = []testfakes.TokenReply{renewedPair()}
 			h.store.OnSave = func() { panic(panicValue) }
-		}},
+		}, true},
 		{"the progress line", func(h *harness, _ *exec.Config) {
 			h.starting = func(int) error { panic(panicValue) }
-		}},
+		}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -191,6 +194,13 @@ func TestCrashBeforeTheFirstRepository(t *testing.T) {
 					t.Errorf("a repository request was made: %v", h.log)
 				}
 				noPanicValue(t, report)
+				known := false
+				for _, s := range report.Credentials {
+					known = known || s.Reveal() == accessToken
+				}
+				if known != tc.credentials {
+					t.Errorf("the run's token is in Report.Credentials = %v, want %v", known, tc.credentials)
+				}
 			})
 		})
 	}

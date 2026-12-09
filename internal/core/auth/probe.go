@@ -85,9 +85,12 @@ func (r Reach) String() string {
 //   - ReachRepository or ReachUndetermined, with a nil error.
 //   - No Reach and ErrInterrupted: ctx was cancelled and no answer arrived.
 //
-// An answer that did arrive is classified even if ctx was cancelled meanwhile,
-// so an interrupt never hides a batch stop. A deadline is a failed probe, not
-// an interrupt.
+// An answer that classifies (401, rate limit, 403, a missing scope, a granted
+// probe) is used even if ctx was cancelled meanwhile, so an interrupt never
+// hides a batch stop. Any other failure (network, 5xx, 404, redirect) while ctx
+// is cancelled is reported as interrupted, because it cannot be told from an
+// aborted request; it is safe, as no request follows (QA-V90). A deadline is a
+// failed probe, not an interrupt.
 func ProbeAccess(ctx context.Context, gw ports.GitHubGateway, access ports.Secret,
 	required []string) (Reach, error) {
 	if errors.Is(ctx.Err(), context.Canceled) {

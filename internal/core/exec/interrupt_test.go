@@ -589,3 +589,51 @@ func TestInterruptThatLeftNothingUndone(t *testing.T) {
 		})
 	}
 }
+
+// D-058, QA-V89: the notice is for an interrupt or an output failure that cut
+// something short. One that arrives while the last repository finishes with its
+// real outcome, a success or a failure, leaves Stop empty.
+func TestNoStopWhenNothingWasCutShort(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		script func(h *harness, cancel func())
+		want   want
+	}{
+		{"interrupt during a change that is refused", func(h *harness, cancel func()) {
+			h.fake.Changes[2] = []execfake.ChangeReply{{Err: httpError(404, "Not Found")}}
+			interruptAt(h, "Change 2", 1, cancel)
+		}, want{outcome: status.Failed, reason: exec.ReasonNotFound}},
+		{"interrupt after a refused change was recorded", func(h *harness, cancel func()) {
+			h.fake.Changes[2] = []execfake.ChangeReply{{Err: httpError(404, "Not Found")}}
+			h.recorded = func(position int) {
+				if position == 2 {
+					cancel()
+				}
+			}
+		}, want{outcome: status.Failed, reason: exec.ReasonNotFound}},
+		{"output failure flagged during the last change", func(h *harness, _ func()) {
+			h.during = func(_ context.Context, method string, id int64) {
+				if method == execfake.MethodChange && id == 2 {
+					h.outputFailed = true
+				}
+			}
+		}, succeeded},
+		{"output failure flagged after the last entry", func(h *harness, _ func()) {
+			h.recorded = func(position int) { h.outputFailed = position == 2 }
+		}, succeeded},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(context.Background())
+				h := newHarness(t, deletion, 2)
+				tc.script(h, cancel)
+				report := h.run(ctx)
+				check(t, report.Entries[0], succeeded)
+				check(t, report.Entries[1], tc.want)
+				if report.Stop != (exec.Stop{}) {
+					t.Errorf("stop = %+v, want none", report.Stop)
+				}
+			})
+		})
+	}
+}

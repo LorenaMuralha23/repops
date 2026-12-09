@@ -1,6 +1,7 @@
 # UC-06: Bulk Execution Safety and Result Report
 
 - **Status: Approved (D-054), 2026-12-08** — all suggestions S-1..S-17 approved and OQ-1..OQ-6 decided as option (a) (revision 3; QA findings QA-S6-01..QA-S6-23 addressed and approved by QA)
+- **Clarified by D-058 (2026-12-09):** the notice for an interrupt is shown only when the interrupt cut something short (§4.9, §4.12 item 1, S-13)
 - **Amended by D-056 (2026-12-08):** the "try again later" detail (§4.6, §4.11, AC-10), the path used by the restore commands (§4.12) and one known limitation (§10); see the [implementation plan](../architecture/plans/uc-06-implementation-plan.md) §12
 - **Issue:** [#12](https://github.com/LorenaMuralha23/repops/issues/12)
 - **Date:** 2026-12-08
@@ -190,6 +191,7 @@ Repository-specific refusals and repeated unclassified git failures never stop t
 - [S-10] "Interrupt" is Ctrl+C, Ctrl+Break, SIGTERM, and a Windows console close, logoff or shutdown (best effort; no report guaranteed), the same set as the other commands (D-052).
 - [S-10] RepOps says it is stopping (and, if a change request is in flight, that it is waiting for it). Only reads made **before** a change request is sent may be aborted. A change request already sent is **not** cancelled [AD ADR-0002 item 6], and **the 403 probe and the state check that follow it always complete** within their timeouts. Further interrupts are ignored until the report is printed.
 - [S-11] Reason of the repositories not started: "interrupted". A batch-stop or §4.2 reason wins over it.
+- [S-13] (Clarified by D-058.) The report's notice for an interrupt is shown only if the interrupt cut something short: a repository was not started because of it, or a started one ended `failed` "interrupted" or with the copy detail "interrupted". The stopping notice of this section, shown when the interrupt arrives, is separate and is always shown.
 - Interrupt during a copy: git is terminated [AD ADR-0006 item 8]; §4.5 first row.
 - [S-17] The spacing wait of a visibility change or a deletion without copy comes before the revalidation, so the repository is not started: an interrupt there gives `not executed` "interrupted".
 - Interrupt while a started repository has **no change request sent** and no copy running (during a revalidation, between copy and deletion, during the spacing wait of a deletion with copy): `failed` "interrupted"; no change request is sent, and an existing copy path is reported [AD D-054 (OQ-4)].
@@ -269,7 +271,7 @@ Any phrase listed in BR-10, BR-17 or ADR-0006 may therefore be followed by `": <
 
 [S-12] Layout, in this order:
 
-1. [S-13] After a batch stop, interrupt or output failure, one notice saying what stopped the batch, with the retry-after value when known.
+1. [S-13] After a batch stop, interrupt or output failure, one notice saying what stopped the batch, with the retry-after value when known. (Clarified by D-058.) An interrupt or output failure that cut nothing short, for example one that arrived while the last repository finished with its real outcome, gets no notice; the exit status does not depend on this (§5).
 2. Entries grouped by outcome, in the order succeeded, skipped, failed, unknown, then not executed under a heading that says these were **not started** [AR FR-29: visibly separate from execution failures]. Empty groups are omitted; within a group, processing order. An entry shows the full name `owner/name` (never truncated; identifier not shown), reason, detail, retry after, and when applicable **local copy** (path of a verified copy) or **incomplete copy folder** (path).
 3. [S-13] The next step (§6), once for each distinct cause present.
 4. [AR FR-29, BR-08] When at least one verified copy exists: how to restore a working copy and how to re-publish it, once. The commands use the path of one verified copy (the first that can be quoted safely) and say that any copy path listed above can be used in its place. [S-12] The path is quoted so that the shell receives it unchanged, spaces and special characters included; when that cannot be guaranteed, a placeholder is shown instead. (Amended by D-056.)
@@ -421,7 +423,7 @@ All offline ACs use fakes for the ports, the test operation and fake caller of �
 | S-10 | Interrupt events and stopping notice; abort only reads made before a change request; the sent change, its probe and state check complete; further interrupts ignored | AC-15 clause | Support with change. Applied; the exit-class question moved to OQ-6 |
 | S-11 | Reason "interrupted" for repositories not started; batch-stop and pre-execution reasons win over it | AC-12, AC-15 clauses | Support |
 | S-12 | Report layout; restore text before totals, with quoted paths; totals with zeros | AC-18, AC-19 clauses | Support |
-| S-13 | Stop notice; next step per cause; retry-after in UTC RFC 3339 | AC-18 clause | Support |
+| S-13 | Stop notice; next step per cause; retry-after in UTC RFC 3339. The notice for an interrupt is shown only if it cut something short (D-058) | AC-18 clause | Support |
 | S-14 | Report on standard output, never written to a file; on output failure start no new repository, attempt the report, classify by outcomes | AC-30; AC-23, AC-24 | Support with change (output failure). Applied; precedence added per QA-S6-22 |
 | S-15 | One progress line on standard error before each repository | AC-01 clause | Support, and QA would make it mandatory. The PO had it as optional and now agrees |
 | S-16 | Deletion with copy: reference check first, identity revalidation last | AC-26 clause | Support; the push window is in §10 |

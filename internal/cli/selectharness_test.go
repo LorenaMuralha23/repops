@@ -66,6 +66,9 @@ const (
 // prints nothing after the view. Without the variables the tests run as
 // usual.
 func TestMain(m *testing.M) {
+	if os.Getenv(argvHelperEnv) == "1" {
+		os.Exit(runArgvHelper())
+	}
 	if scenario, ok := os.LookupEnv(childEnv); ok {
 		os.Exit(runSelectChild(scenario, os.Getenv(childSentinelEnv)))
 	}
