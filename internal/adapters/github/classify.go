@@ -1,10 +1,7 @@
 package github
 
 import (
-	"encoding/base64"
 	"encoding/json"
-	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -133,25 +130,10 @@ func withBodySecrets(sent []string, body []byte) []string {
 	return append(slices.Clone(sent), w.DeviceCode, w.AccessToken, w.RefreshToken)
 }
 
-// tokenPattern matches GitHub token formats, so a token that RepOps did not
-// send (e.g. one echoed from elsewhere) is redacted too.
-var tokenPattern = regexp.MustCompile(`(gh[opsur]_|github_pat_)[A-Za-z0-9_]+`)
-
-// safeDetail redacts every secret in raw (as sent, base64 or URL-encoded,
-// plus anything shaped like a GitHub token), bounds its length and
-// sanitizes it (NFR-01, NFR-02, NFR-08).
+// safeDetail redacts every secret in raw, bounds its length and sanitizes it
+// (NFR-01, NFR-02, NFR-08).
 func safeDetail(prefix, raw string, secrets []string) text.SafeText {
-	for _, s := range secrets {
-		if s == "" {
-			continue
-		}
-		for _, form := range []string{s, base64.StdEncoding.EncodeToString([]byte(s)),
-			base64.RawStdEncoding.EncodeToString([]byte(s)), base64.URLEncoding.EncodeToString([]byte(s)),
-			base64.RawURLEncoding.EncodeToString([]byte(s)), url.QueryEscape(s)} {
-			raw = strings.ReplaceAll(raw, form, ports.Redacted)
-		}
-	}
-	raw = tokenPattern.ReplaceAllString(raw, ports.Redacted)
+	raw = text.Redact(raw, secrets)
 	if utf8.RuneCountInString(raw) > maxDetailRunes {
 		raw = string([]rune(raw)[:maxDetailRunes]) + "..."
 	}

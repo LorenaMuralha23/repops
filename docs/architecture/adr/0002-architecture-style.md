@@ -1,6 +1,6 @@
 # ADR-0002: Architecture Style: Lightweight Ports-and-Adapters, Single Module
 
-- **Status:** Accepted (D-022), 2026-12-05. Item 1 amended by D-041 (2026-12-06): package `internal/core/auth`; and by D-048 (2026-12-07): package `internal/core/listing`; and by D-056 (2026-12-08): `ConfirmedSet` is in `internal/core/plan`
+- **Status:** Accepted (D-022), 2026-12-05. Item 1 amended by D-041 (2026-12-06): package `internal/core/auth`; and by D-048 (2026-12-07): package `internal/core/listing`; and by D-056 (2026-12-08): `ConfirmedSet` is in `internal/core/plan`; and `Outcome` is in `internal/core/status` (D-057)
 - **Issue:** [#8](https://github.com/LorenaMuralha23/repops/issues/8)
 
 ## Context
@@ -33,6 +33,8 @@ Business rules must not depend on the CLI, and abstractions for features that do
    *Amendment (D-048):* `internal/core/listing` holds the UC-02 listing use case (completeness, pagination safety, BR-01 owner check, README indicator, order). It is a business rule reused by UC-03 as the input to selection, so it lives in `core` ([UC-02 plan](../plans/uc-02-implementation-plan.md)).
 
    *Amendment (D-056):* `ConfirmedSet` is in `internal/core/plan`, not in `internal/core/exec`, next to the confirmation that creates it, so that the typed answer (BR-04) is its only way in ([UC-06 plan](../plans/uc-06-implementation-plan.md) §3).
+
+   *Amendment (D-057):* `Outcome` is in `internal/core/status`, not in `internal/core/exec`, as the approved plan places it, next to the exit-status classifier that reads it ([UC-06 plan](../plans/uc-06-implementation-plan.md) §2).
 2. **Exactly three ports.** Each has a production adapter and a test fake that are both used today. `core` imports no adapter, no `cli` and no terminal library.
 3. **`ConfirmedSet`** is immutable. It can only be built from a `Preview` plus a successful `Confirmation`, and it holds snapshots keyed by stable ID. The executor never re-resolves names (BR-17).
 4. **Revalidation is tri-state** (`match` / `mismatch` / `error`); only `match` proceeds (QA-A03; details in ADR-0005 and ADR-0006).
