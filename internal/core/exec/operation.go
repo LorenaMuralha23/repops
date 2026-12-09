@@ -3,9 +3,11 @@
 // change request, with the outcome of every spec table decided here. The
 // operations only report what they observed.
 //
-// Not implemented yet: the local copy (a deletion with copy is refused), the
-// pre-execution credential check, the interrupt rows, the crash recovery and
-// the output-failure stop.
+// A deletion with copy also needs a verified copy and matching references from
+// the ports.LocalCopier before its change request.
+//
+// Not implemented yet: the pre-execution credential check, the interrupt rows,
+// the crash recovery and the output-failure stop.
 package exec
 
 import (

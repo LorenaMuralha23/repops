@@ -22,6 +22,8 @@ const (
 	ReasonRefused                Reason = "refused by GitHub"
 	ReasonNotApplied             Reason = "change not applied"
 	ReasonInternalError          Reason = "internal error"
+	ReasonCopyFailed             Reason = "local copy failed"
+	ReasonInterrupted            Reason = "interrupted"
 	ReasonVerify                 Reason = "verify on GitHub"
 	ReasonCredentialRejected     Reason = "credential rejected"         // batch stop
 	ReasonRateLimit              Reason = "rate limit reached"          // batch stop
@@ -42,6 +44,17 @@ const (
 	PhraseCauseUndetermined     Phrase = "cause could not be determined"
 	PhrasePermissionRemoved     Phrase = "a required permission was removed"
 	PhraseSSO                   Phrase = "single sign-on authorization required"
+	PhraseRepositoryNotFound    Phrase = "remote authorization refused (repository not found or not accessible)"
+	PhraseLocal                 Phrase = "local file system error"
+	PhraseUnclassified          Phrase = "unclassified git failure"
+	PhraseInterrupted           Phrase = "interrupted"
+	PhraseVerificationFailed    Phrase = "copy verification failed"
+	// RepOps' own pre-checks of a local copy; no text follows them.
+	PhrasePathTooLong        Phrase = "local file system error: path too long"
+	PhraseInvalidName        Phrase = "local file system error: invalid folder name"
+	PhraseTargetNotEmpty     Phrase = "local file system error: target folder is not empty"
+	PhraseTempExists         Phrase = "local file system error: incomplete copy folder already exists"
+	PhraseOutsideDestination Phrase = "local file system error: path outside the destination folder"
 )
 
 // Detail narrows a reason. It is one of: a phrase; a phrase followed by text;
@@ -67,6 +80,11 @@ type Entry struct {
 	Reason  Reason
 	Detail  Detail
 	Retry   Retry
+	// CopyPath is the verified local copy, whatever happened afterwards.
+	CopyPath string
+	// IncompleteFolder is a temporary copy folder that remains; it is not a
+	// copy. Both paths are raw: redact and sanitize them before display.
+	IncompleteFolder string
 }
 
 // Stop is what stopped the batch (BR-18); the zero value means nothing did.

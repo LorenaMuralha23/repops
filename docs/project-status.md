@@ -2,7 +2,7 @@
 
 > Session recovery snapshot. Not a task tracker — task status lives on the [board](https://github.com/users/LorenaMuralha23/projects/14). Updated by the orchestrator at relevant transitions.
 
-**Last updated:** 2026-12-08
+**Last updated:** 2026-12-09
 
 | | |
 |---|---|
@@ -20,7 +20,7 @@
 
 ## In progress
 
-- **#12 UC-06 Bulk execution safety and result report** — spec approved (D-054): [uc-06](specs/uc-06-execution-safety-and-report.md); [QA review](qa/spec-review-uc-06.md). Implementation plan approved (D-056): [plan](architecture/plans/uc-06-implementation-plan.md). Slice 1 (foundations) implemented and QA-approved ([validation](qa/validation-uc-06-slice-1.md)); Slice 2 (executor without copy) implemented and QA-approved ([validation](qa/validation-uc-06-slice-2.md)); next: slice 3 (copy gate), after the slice 2 merge. No caller of the executor may be added before slice 4 handles interrupts (QA-V80); open test gaps QA-V81 and QA-V82.
+- **#12 UC-06 Bulk execution safety and result report** — spec approved (D-054): [uc-06](specs/uc-06-execution-safety-and-report.md); [QA review](qa/spec-review-uc-06.md). Implementation plan approved (D-056): [plan](architecture/plans/uc-06-implementation-plan.md). Slice 1 (foundations) implemented and QA-approved ([validation](qa/validation-uc-06-slice-1.md)); Slice 2 (executor without copy) implemented and QA-approved ([validation](qa/validation-uc-06-slice-2.md)); Slice 3 (copy gate) implemented and QA-approved ([validation](qa/validation-uc-06-slice-3.md)); QA-V81 and QA-V82 closed. Next: slice 4 (pre-execution check, interrupt, crash, output failure), after the slice 3 merge. No caller of the executor may be added before slice 4 handles interrupts (QA-V80, QA-V84). Carried: QA-V85, QA-V88 (later slices), QA-V86, QA-V87 (#14 copier contract tests).
 
 ## Pending decisions
 

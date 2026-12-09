@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/LorenaMuralha23/repops/internal/core/ports"
 	"github.com/LorenaMuralha23/repops/internal/core/text"
@@ -213,5 +215,29 @@ func TestProbeAccessInterrupt(t *testing.T) {
 		if reach != 0 || !errors.Is(err, ErrInterrupted) || len(gw.Calls) != 0 {
 			t.Errorf("reach %v, error %v, requests %d", reach, err, len(gw.Calls))
 		}
+	})
+}
+
+// QA-V82, UC-06 plan section 6.5: an expired deadline is a failed probe, never
+// an interrupt.
+func TestProbeAccessDeadline(t *testing.T) {
+	t.Run("already expired", func(t *testing.T) {
+		ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+		defer cancel()
+		reach, err := ProbeAccess(ctx, &testfakes.Gateway{}, ports.NewSecret("t"), nil)
+		if reach != ReachUndetermined || err != nil {
+			t.Errorf("reach %v, error %v; want undetermined", reach, err)
+		}
+	})
+	t.Run("expires in flight", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			gw := &testfakes.Gateway{OnCall: func(ctx context.Context, _ string) error { <-ctx.Done(); return ctx.Err() }}
+			reach, err := ProbeAccess(ctx, gw, ports.NewSecret("t"), nil)
+			if reach != ReachUndetermined || err != nil {
+				t.Errorf("reach %v, error %v; want undetermined", reach, err)
+			}
+		})
 	})
 }
