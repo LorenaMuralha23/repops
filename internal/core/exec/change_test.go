@@ -93,6 +93,9 @@ func TestChangeResponses(t *testing.T) {
 			{name: "404", reply: answer(httpError(404, "Not Found")), w: fails(exec.ReasonNotFound, "", "")},
 			{name: "409", reply: answer(httpError(409, "conflict")), w: fails(exec.ReasonRefused, "", "conflict")},
 			{name: "422 other", reply: answer(httpError(422, "invalid")), w: fails(exec.ReasonRefused, "", "invalid")},
+			// The whole 4xx range is a refusal, not an ambiguous result (QA-V81).
+			{name: "451", reply: answer(httpError(451, "legal")), w: fails(exec.ReasonRefused, "", "legal")},
+			{name: "499", reply: answer(httpError(499, "last")), w: fails(exec.ReasonRefused, "", "last")},
 			{name: "not sent for certain", reply: answer(&ports.NetworkError{NotSent: true}),
 				w: fails(exec.ReasonNetwork, "", "")},
 			{name: "network error", reply: answer(&ports.NetworkError{}), state: cannotTell,

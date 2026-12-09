@@ -178,7 +178,6 @@ func TestExecuteRefusals(t *testing.T) {
 	noID, negative := repo(2), repo(2)
 	noID.ID, negative.ID = 0, -1
 	skippedDuplicate := append(items(repo(1)), plan.Item{Repo: repo(1), Skip: plan.SkipFork})
-	withCopy := plan.DeleteWithCopy("backups")
 
 	for _, tc := range []struct {
 		name      string
@@ -198,7 +197,7 @@ func TestExecuteRefusals(t *testing.T) {
 		{"another operation", toPrivate, deletion, two, nil},
 		{"another target only", toPrivate, plan.ChangeVisibility(plan.Public), two, nil},
 		{"deletion implementing delete with copy", deletion, withCopy, two, nil},
-		{"delete with copy: no copier yet", withCopy, withCopy, two, nil},
+		{"delete with copy without a copier", withCopy, withCopy, two, func(c *exec.Config) { c.Copier = nil }},
 		{"delete with copy implemented as delete", withCopy, deletion, two, nil},
 		{"another folder only", withCopy, plan.DeleteWithCopy("other"), two, nil},
 		{"no operation implementation", deletion, deletion, two, func(c *exec.Config) { c.Operation = nil }},
@@ -213,7 +212,7 @@ func TestExecuteRefusals(t *testing.T) {
 			}
 			report := exec.RunHandoff(context.Background(), tc.confirmed, tc.items, cfg)
 
-			if len(h.log) != 0 || len(h.fake.Steps) != 0 || len(h.gw.Calls) != 0 {
+			if len(h.log) != 0 || len(h.fake.Steps) != 0 || len(h.copier.Steps) != 0 || len(h.gw.Calls) != 0 {
 				t.Errorf("a refused execution did something: %v", h.log)
 			}
 			if !report.InternalError || report.Class() != status.ClassFailure {

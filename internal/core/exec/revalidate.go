@@ -114,27 +114,56 @@ func (b *batch) revalidate(r model.RepoSnapshot) (v verdict, proceed bool) {
 	if err != nil {
 		return b.readFailure(normalize(err)), false
 	}
+	c := b.compare(r, state)
+	switch c.result {
+	case stateMatches:
+		return verdict{}, true
+	case stateIncomplete:
+		return failed(ReasonRevalidationFailed, Detail{Phrase: PhraseUnexpected}), false
+	case stateSkipped:
+		return verdict{outcome: status.Skipped, reason: Reason(c.skip.String())}, false
+	default:
+		return failed(ReasonChangedSincePreview, Detail{}), false
+	}
+}
+
+// comparison is how a read relates to the confirmed snapshot. The zero result
+// is not a match.
+type comparison struct {
+	result stateResult
+	skip   plan.SkipReason // with stateSkipped
+}
+
+type stateResult int
+
+const (
+	stateIncomplete stateResult = iota
+	stateChanged
+	stateSkipped
+	stateMatches
+)
+
+func (b *batch) compare(r model.RepoSnapshot, state ports.RepoState) comparison {
 	// Completeness comes first: an absent value must never be read as
 	// "not a fork" or "not archived".
 	isFork, forkPresent := state.IsFork.Value()
 	isArchived, archivedPresent := state.IsArchived.Value()
 	if state.ID <= 0 || state.Owner == "" || state.Name == "" || state.Visibility == "" ||
 		!forkPresent || !archivedPresent {
-		return failed(ReasonRevalidationFailed, Detail{Phrase: PhraseUnexpected}), false
+		return comparison{result: stateIncomplete}
 	}
 	// Identity before the BR-13 skip (S-4).
-	changed := failed(ReasonChangedSincePreview, Detail{})
 	if state.ID != r.ID || state.Owner != r.Owner || state.Name != r.Name {
-		return changed, false
+		return comparison{result: stateChanged}
 	}
 	if skip := plan.Skip(b.op, state.Visibility, isFork, isArchived); skip != plan.NotSkipped {
-		return verdict{outcome: status.Skipped, reason: Reason(skip.String())}, false
+		return comparison{result: stateSkipped, skip: skip}
 	}
 	if !strings.EqualFold(state.Visibility, r.Visibility) || isFork != r.IsFork ||
 		(b.op.Kind() == plan.KindChangeVisibility && isArchived != r.IsArchived) {
-		return changed, false
+		return comparison{result: stateChanged}
 	}
-	return verdict{}, true
+	return comparison{result: stateMatches}
 }
 
 // readFailure classifies a revalidation that returned an error (UC-06 §4.4

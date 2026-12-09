@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/LorenaMuralha23/repops/internal/core/auth"
+	"github.com/LorenaMuralha23/repops/internal/core/model"
 	"github.com/LorenaMuralha23/repops/internal/core/plan"
 	"github.com/LorenaMuralha23/repops/internal/core/ports"
 	"github.com/LorenaMuralha23/repops/internal/core/status"
@@ -22,6 +23,8 @@ const (
 // Config is what an execution needs besides the confirmed set.
 type Config struct {
 	Operation Operation
+	// Copier is required for a deletion with copy and unused otherwise.
+	Copier ports.LocalCopier
 	// Gateway is used only for the read-only 403 probe (GET /user).
 	Gateway ports.GitHubGateway
 	// Access is the access token the run is using.
@@ -86,10 +89,14 @@ func run(ctx context.Context, h handoff, cfg Config) Report {
 			cfg.Observer.Recorded(position)
 			continue
 		}
-		b.waitSpacing() // before the revalidation: the repository is not started yet
+		// Before the revalidation, so the repository is not started yet. With a
+		// copy the wait comes after it, before the final reads.
+		if !b.withCopy() {
+			b.waitSpacing()
+		}
 		_ = cfg.Observer.Starting(position, total, item.Repo)
 
-		v := b.process(item)
+		v := b.process(item.Repo, entry)
 		entry.Outcome, entry.Reason, entry.Detail, entry.Retry = v.outcome, v.reason, v.detail, v.retry
 		report.Stop = v.stop
 		if b.inFlight {
@@ -102,11 +109,15 @@ func run(ctx context.Context, h handoff, cfg Config) Report {
 }
 
 // accepted checks the hand-off (S-1). Only the operations listed here run: an
-// unset or unknown one is refused, and so is a deletion with copy until the
-// copy gate exists, so that nothing can be deleted without its copy.
+// unset or unknown one is refused, and so is a deletion with copy that has no
+// copier, so that nothing can be deleted without its copy.
 func accepted(h handoff, cfg Config) bool {
 	switch h.op.Kind() {
 	case plan.KindChangeVisibility, plan.KindDelete:
+	case plan.KindDeleteWithCopy:
+		if cfg.Copier == nil {
+			return false
+		}
 	default:
 		return false
 	}
@@ -127,16 +138,34 @@ func accepted(h handoff, cfg Config) bool {
 }
 
 // process takes one started repository to its verdict. The change request is
-// reached only through a positive revalidation, with nothing in between that
-// waits or does I/O (S-16).
-func (b *batch) process(item plan.Item) verdict {
-	if v, proceed := b.revalidate(item.Repo); !proceed {
+// reached only when every step before it says to proceed: a positive
+// revalidation and, for a deletion with copy, a verified copy, matching
+// references and a second positive revalidation, in that order (BR-10, BR-17,
+// S-16). Between the last revalidation and the change request nothing waits or
+// does I/O.
+func (b *batch) process(r model.RepoSnapshot, entry *Entry) verdict {
+	if v, proceed := b.revalidate(r); !proceed {
 		return v
+	}
+	// The confirmed operation alone says whether a copy is required.
+	if b.withCopy() {
+		if v, proceed := b.copyRepository(r, entry); !proceed {
+			return v
+		}
+		b.waitSpacing()
+		if v, proceed := b.checkReferences(r, entry.CopyPath); !proceed {
+			return v
+		}
+		if v, proceed := b.revalidate(r); !proceed {
+			return v
+		}
 	}
 	b.inFlight = true
 	b.cfg.Observer.ChangeInFlight(true)
-	return b.change(item.Repo)
+	return b.change(r)
 }
+
+func (b *batch) withCopy() bool { return b.op.Kind() == plan.KindDeleteWithCopy }
 
 func (b *batch) waitSpacing() {
 	if !b.lastChange.IsZero() {

@@ -19,10 +19,23 @@ import (
 
 const accessToken = "exec-access-token"
 
+const destination = "backups"
+
 var (
 	toPrivate = plan.ChangeVisibility(plan.Private)
 	deletion  = plan.Delete()
+	withCopy  = plan.DeleteWithCopy(destination)
 )
+
+// copyPath and tempFolder are the paths the fake copier reports.
+func copyPath(id int64) string   { return "/backups/repo-" + strconv.FormatInt(id, 10) }
+func tempFolder(id int64) string { return copyPath(id) + ".repops-incomplete" }
+
+// verified is a copy that succeeds.
+func verified(id int64) execfake.CopyReply {
+	return execfake.CopyReply{Announce: tempFolder(id),
+		Result: ports.CopyResult{Status: ports.CopyVerified, CopyPath: copyPath(id)}}
+}
 
 // repo is an eligible repository for both operations: public, no fork, not
 // archived.
@@ -43,23 +56,32 @@ type harness struct {
 	repos []model.RepoSnapshot
 	fake  *execfake.Operation
 	gw    *testfakes.Gateway
-	log   []string
+	// copier is always supplied; only a deletion with copy may use it.
+	copier *execfake.Copier
+	log    []string
 
 	// during, if set, runs inside every request, probes included (method
 	// "probe", id 0).
 	during func(ctx context.Context, method string, id int64)
 }
 
-// newHarness builds a batch of the repositories 1..n whose reads match and
-// whose change requests succeed.
+// newHarness builds a batch of the repositories 1..n whose reads match, whose
+// copies are verified, whose references match and whose change requests
+// succeed.
 func newHarness(t *testing.T, op plan.Operation, n int) *harness {
 	h := &harness{t: t, op: op, gw: &testfakes.Gateway{}, fake: &execfake.Operation{Op: op,
 		Reads: map[int64][]execfake.ReadReply{}, Changes: map[int64][]execfake.ChangeReply{},
-		States: map[int64][]execfake.StateReply{}}}
+		States: map[int64][]execfake.StateReply{}},
+		copier: &execfake.Copier{Copies: map[int64][]execfake.CopyReply{}, Refs: map[int64][]ports.RefResult{}}}
 	for id := int64(1); id <= int64(n); id++ {
 		r := repo(id)
 		h.repos = append(h.repos, r)
 		h.fake.Reads[id] = []execfake.ReadReply{{State: matching(r)}}
+		if op.Kind() == plan.KindDeleteWithCopy {
+			h.fake.Reads[id] = append(h.fake.Reads[id], execfake.ReadReply{State: matching(r)})
+		}
+		h.copier.Copies[id] = []execfake.CopyReply{verified(id)}
+		h.copier.Refs[id] = []ports.RefResult{{Status: ports.RefsMatch}}
 		h.fake.Changes[id] = []execfake.ChangeReply{{Status: exec.ChangeAccepted}}
 	}
 	h.fake.OnCall = func(ctx context.Context, method string, id int64) error {
@@ -68,6 +90,12 @@ func newHarness(t *testing.T, op plan.Operation, n int) *harness {
 			h.during(ctx, method, id)
 		}
 		return ctx.Err()
+	}
+	h.copier.OnCall = func(ctx context.Context, method string, id int64) {
+		h.log = append(h.log, fmt.Sprintf("%s %d", method, id))
+		if h.during != nil {
+			h.during(ctx, method, id)
+		}
 	}
 	h.gw.OnCall = func(ctx context.Context, _ string) error {
 		h.log = append(h.log, "probe")
@@ -88,7 +116,7 @@ func (h *harness) OutputFailed() bool    { return false }
 func (h *harness) Recorded(position int) { h.log = append(h.log, fmt.Sprintf("recorded %d", position)) }
 
 func (h *harness) config() exec.Config {
-	return exec.Config{Operation: h.fake, Gateway: h.gw, Access: ports.NewSecret(accessToken), Observer: h}
+	return exec.Config{Operation: h.fake, Copier: h.copier, Gateway: h.gw, Access: ports.NewSecret(accessToken), Observer: h}
 }
 
 // confirm goes through the only constructor of the confirmed set.
