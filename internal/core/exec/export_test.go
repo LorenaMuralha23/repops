@@ -9,7 +9,7 @@ import (
 // ProcessOne processes one repository on an entry the caller keeps, to observe
 // what is already written on it when a step does not return.
 func ProcessOne(ctx context.Context, op plan.Operation, entry *Entry, cfg Config) {
-	b := &batch{ctx: ctx, op: op, cfg: cfg}
+	b := &batch{ctx: ctx, op: op, cfg: cfg, access: cfg.Session.Access}
 	b.process(entry.Repo, entry)
 }
 

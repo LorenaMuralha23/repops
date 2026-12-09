@@ -572,3 +572,28 @@ func TestTemporaryFolderKnownDuringTheCopy(t *testing.T) {
 	}()
 	paths(t, entry, "", tempFolder(1))
 }
+
+// QA-V88: a result the executor cannot trust does not erase the temporary
+// folder announced during the copy; a known one says what remains.
+func TestCopyAnnouncedFolder(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		result ports.CopyResult
+		want   string
+	}{
+		{"zero result", ports.CopyResult{}, tempFolder(1)},
+		{"unknown status", ports.CopyResult{Status: 99}, tempFolder(1)},
+		{"verified without a path", ports.CopyResult{Status: ports.CopyVerified}, tempFolder(1)},
+		{"unknown status naming a folder", ports.CopyResult{Status: 99, TempFolder: "/other"}, "/other"},
+		{"known failure with nothing left", ports.CopyResult{Status: ports.CopyNetworkError}, ""},
+		{"unclassified with nothing left", ports.CopyResult{Status: ports.CopyUnclassified}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, withCopy, 1)
+			h.copier.Copies[1] = []execfake.CopyReply{{Announce: tempFolder(1), Result: tc.result}}
+			report := h.run(context.Background())
+			paths(t, report.Entries[0], "", tc.want)
+			h.counts(1, 1, 0, 0)
+		})
+	}
+}

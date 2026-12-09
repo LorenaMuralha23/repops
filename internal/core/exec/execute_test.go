@@ -203,6 +203,7 @@ func TestExecuteRefusals(t *testing.T) {
 		{"no operation implementation", deletion, deletion, two, func(c *exec.Config) { c.Operation = nil }},
 		{"no gateway", deletion, deletion, two, func(c *exec.Config) { c.Gateway = nil }},
 		{"no observer", deletion, deletion, two, func(c *exec.Config) { c.Observer = nil }},
+		{"no credential store", deletion, deletion, two, func(c *exec.Config) { c.Store = nil }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t, tc.implement, 2)
@@ -212,7 +213,8 @@ func TestExecuteRefusals(t *testing.T) {
 			}
 			report := exec.RunHandoff(context.Background(), tc.confirmed, tc.items, cfg)
 
-			if len(h.log) != 0 || len(h.fake.Steps) != 0 || len(h.copier.Steps) != 0 || len(h.gw.Calls) != 0 {
+			if len(h.log) != 0 || len(h.fake.Steps) != 0 || len(h.copier.Steps) != 0 || len(h.gw.Calls) != 0 ||
+				h.store.LoadCalls != 0 {
 				t.Errorf("a refused execution did something: %v", h.log)
 			}
 			if !report.InternalError || report.Class() != status.ClassFailure {

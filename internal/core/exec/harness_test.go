@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/LorenaMuralha23/repops/internal/core/auth"
 	"github.com/LorenaMuralha23/repops/internal/core/exec"
 	"github.com/LorenaMuralha23/repops/internal/core/model"
 	"github.com/LorenaMuralha23/repops/internal/core/plan"
@@ -59,11 +60,25 @@ type harness struct {
 	// copier is always supplied; only a deletion with copy may use it.
 	copier *execfake.Copier
 	log    []string
+	// store holds the credential of the run, not near expiry.
+	store *testfakes.Store
+	// starting, recorded and inFlightHook, if set, run inside the observer;
+	// outputFailed is what OutputFailed answers.
+	starting     func(position int) error
+	recorded     func(position int)
+	inFlightHook func(inFlight bool)
+	outputFailed bool
+	// token is what the probes must use.
+	token string
 
 	// during, if set, runs inside every request, probes included (method
 	// "probe", id 0).
 	during func(ctx context.Context, method string, id int64)
 }
+
+// completeAnyway makes every step finish although the context is done, so that
+// only the executor's own checks can stop the repository.
+func (h *harness) completeAnyway() { h.fake.IgnoreContext, h.copier.IgnoreContext = true, true }
 
 // newHarness builds a batch of the repositories 1..n whose reads match, whose
 // copies are verified, whose references match and whose change requests
@@ -73,6 +88,9 @@ func newHarness(t *testing.T, op plan.Operation, n int) *harness {
 		Reads: map[int64][]execfake.ReadReply{}, Changes: map[int64][]execfake.ChangeReply{},
 		States: map[int64][]execfake.StateReply{}},
 		copier: &execfake.Copier{Copies: map[int64][]execfake.CopyReply{}, Refs: map[int64][]ports.RefResult{}}}
+	h.token = accessToken
+	h.store = testfakes.NewStore()
+	h.store.Put(testfakes.StoreAccount, ports.Credential{Login: "Owner", Access: ports.NewSecret(accessToken)})
 	for id := int64(1); id <= int64(n); id++ {
 		r := repo(id)
 		h.repos = append(h.repos, r)
@@ -89,6 +107,9 @@ func newHarness(t *testing.T, op plan.Operation, n int) *harness {
 		if h.during != nil {
 			h.during(ctx, method, id)
 		}
+		if h.fake.IgnoreContext {
+			return nil
+		}
 		return ctx.Err()
 	}
 	h.copier.OnCall = func(ctx context.Context, method string, id int64) {
@@ -97,10 +118,17 @@ func newHarness(t *testing.T, op plan.Operation, n int) *harness {
 			h.during(ctx, method, id)
 		}
 	}
-	h.gw.OnCall = func(ctx context.Context, _ string) error {
-		h.log = append(h.log, "probe")
+	h.gw.OnCall = func(ctx context.Context, method string) error {
+		name := "probe"
+		if method != testfakes.MethodGetUser {
+			name = method
+		}
+		h.log = append(h.log, name)
 		if h.during != nil {
-			h.during(ctx, "probe", 0)
+			h.during(ctx, name, 0)
+		}
+		if h.fake.IgnoreContext {
+			return nil // the answer arrives despite an interrupt
 		}
 		return ctx.Err()
 	}
@@ -109,14 +137,28 @@ func newHarness(t *testing.T, op plan.Operation, n int) *harness {
 
 func (h *harness) Starting(position, total int, r model.RepoSnapshot) error {
 	h.log = append(h.log, fmt.Sprintf("starting %d of %d: %s/%s", position, total, r.Owner, r.Name))
+	if h.starting != nil {
+		return h.starting(position)
+	}
 	return nil
 }
-func (h *harness) ChangeInFlight(v bool) { h.log = append(h.log, fmt.Sprintf("in flight %v", v)) }
-func (h *harness) OutputFailed() bool    { return false }
-func (h *harness) Recorded(position int) { h.log = append(h.log, fmt.Sprintf("recorded %d", position)) }
+func (h *harness) ChangeInFlight(v bool) {
+	h.log = append(h.log, fmt.Sprintf("in flight %v", v))
+	if h.inFlightHook != nil {
+		h.inFlightHook(v)
+	}
+}
+func (h *harness) OutputFailed() bool { return h.outputFailed }
+func (h *harness) Recorded(position int) {
+	h.log = append(h.log, fmt.Sprintf("recorded %d", position))
+	if h.recorded != nil {
+		h.recorded(position)
+	}
+}
 
 func (h *harness) config() exec.Config {
-	return exec.Config{Operation: h.fake, Copier: h.copier, Gateway: h.gw, Access: ports.NewSecret(accessToken), Observer: h}
+	return exec.Config{Operation: h.fake, Copier: h.copier, Gateway: h.gw, Store: h.store,
+		Session: auth.Session{Login: "Owner", Access: ports.NewSecret(accessToken)}, Observer: h}
 }
 
 // confirm goes through the only constructor of the confirmed set.
@@ -190,7 +232,7 @@ func (h *harness) probes(n int) {
 		h.t.Errorf("gateway requests = %d, want %d probe(s)", len(h.gw.Calls), n)
 	}
 	for _, c := range h.gw.Calls {
-		if c.Secret.Reveal() != accessToken {
+		if c.Secret.Reveal() != h.token {
 			h.t.Error("a probe did not use the token of the run")
 		}
 	}

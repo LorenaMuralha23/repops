@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/LorenaMuralha23/repops/internal/core/model"
+	"github.com/LorenaMuralha23/repops/internal/core/ports"
 	"github.com/LorenaMuralha23/repops/internal/core/status"
 	"github.com/LorenaMuralha23/repops/internal/core/text"
 )
@@ -29,6 +30,12 @@ const (
 	ReasonRateLimit              Reason = "rate limit reached"          // batch stop
 	ReasonAccessRestricted       Reason = "access restricted by GitHub" // batch stop
 	ReasonInsufficientPermission Reason = "insufficient permission"     // batch stop
+	// Only for repositories not executed: the pre-execution check (UC-06 §4.2)
+	// and the output failure (S-14).
+	ReasonCredentialNotSaved   Reason = "credential could not be saved"
+	ReasonCredentialUnreadable Reason = "credential could not be read"
+	ReasonCredentialChanged    Reason = "stored credential changed"
+	ReasonOutputFailed         Reason = "output failed"
 )
 
 // Phrase is a fixed detail phrase of UC-06 §4.11. Under "verify on GitHub" the
@@ -49,6 +56,7 @@ const (
 	PhraseUnclassified          Phrase = "unclassified git failure"
 	PhraseInterrupted           Phrase = "interrupted"
 	PhraseVerificationFailed    Phrase = "copy verification failed"
+	PhraseInternalError         Phrase = "internal error"
 	// RepOps' own pre-checks of a local copy; no text follows them.
 	PhrasePathTooLong        Phrase = "local file system error: path too long"
 	PhraseInvalidName        Phrase = "local file system error: invalid folder name"
@@ -87,7 +95,9 @@ type Entry struct {
 	IncompleteFolder string
 }
 
-// Stop is what stopped the batch (BR-18); the zero value means nothing did.
+// Stop is what stopped the batch: a BR-18 failure, a pre-execution failure
+// (UC-06 §4.2), an output failure or an interrupt. The zero value means that
+// nothing did; an interrupt that left nothing undone is not recorded.
 type Stop struct {
 	Reason Reason
 	Retry  Retry
@@ -98,9 +108,12 @@ type Stop struct {
 type Report struct {
 	Entries []Entry
 	Stop    Stop
-	// InternalError: the execution was refused. The exit status is then never
-	// success.
+	// InternalError: the execution was refused or crashed. The exit status is
+	// then never success.
 	InternalError bool
+	// Credentials are the credential values of the run, to redact from every
+	// text and path before display. They are for nothing else.
+	Credentials []ports.Secret
 }
 
 // Class is the exit class of the run (UC-06 §5).

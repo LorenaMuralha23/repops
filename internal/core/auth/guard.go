@@ -65,7 +65,7 @@ func Guard(ctx context.Context, store ports.CredentialStore, gw ports.GitHubGate
 	case err != nil:
 		return Session{}, err
 	}
-	cred, _, err := refreshIfNearExpiry(ctx, store, gw, stored)
+	cred, _, err := refreshIfNearExpiry(ctx, ctx, store, gw, stored)
 	if err != nil {
 		return Session{}, err
 	}
@@ -77,9 +77,14 @@ func Guard(ctx context.Context, store ports.CredentialStore, gw ports.GitHubGate
 	return Session{Login: user.Login, Scopes: user.Scopes, Access: cred.Access}, nil
 }
 
-// refreshIfNearExpiry is step 2 of validation (§4.4), shared by Guard and
-// Connect (QA-V22). It returns the credential to validate and whether a
-// refreshed pair was stored.
+// refreshIfNearExpiry is step 2 of validation (§4.4), shared by Guard, Connect
+// (QA-V22) and PreExecution. It returns the credential to validate and whether
+// a refreshed pair was stored.
+//
+// ctx is the interrupt; request is the context of the refresh request. Guard
+// and Connect pass the same one twice. PreExecution passes a request context
+// that the interrupt does not cancel (UC-06 D-5), whose deadline is then an
+// ordinary refresh failure.
 //
 //   - No refresh token or no expiry, or more than RefreshThreshold left: no
 //     request (AC-47).
@@ -91,15 +96,15 @@ func Guard(ctx context.Context, store ports.CredentialStore, gw ports.GitHubGate
 //     interrupts meanwhile (the old access token is already invalid); then a
 //     write failure returns *RefreshSaveError (AC-15) and an interrupt
 //     returns ErrInterrupted (AC-35).
-func refreshIfNearExpiry(ctx context.Context, store ports.CredentialStore, gw ports.GitHubGateway,
+func refreshIfNearExpiry(ctx, request context.Context, store ports.CredentialStore, gw ports.GitHubGateway,
 	stored ports.Credential) (ports.Credential, bool, error) {
 	if stored.Refresh.IsEmpty() || stored.AccessExpiresAt.IsZero() ||
 		time.Until(stored.AccessExpiresAt) >= RefreshThreshold {
 		return stored, false, nil
 	}
-	tokens, err := gw.RefreshToken(ctx, stored.Refresh)
+	tokens, err := gw.RefreshToken(request, stored.Refresh)
 	switch {
-	case err != nil && ctx.Err() != nil:
+	case err != nil && errors.Is(request.Err(), context.Canceled):
 		// The request was aborted: whether GitHub rotated is unknown, and
 		// nothing may follow the interrupt.
 		return stored, false, ErrInterrupted
