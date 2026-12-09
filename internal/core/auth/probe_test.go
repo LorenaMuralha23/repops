@@ -140,3 +140,78 @@ func TestProbeErrorTexts(t *testing.T) { // UC-02 spec §4.5 message intents
 		t.Error("ErrPermissionRemoved must stay distinct from the connect-time ErrInsufficientPermission")
 	}
 }
+
+// UC-06 plan §6.5, ADR-0005 item 4a: the three results of the probe.
+func TestProbeAccess(t *testing.T) {
+	unexpected := func(status int) error {
+		return &ports.UnexpectedError{Step: ports.StepValidation, Status: status, Detail: text.Sanitize("m")}
+	}
+	rateLimit := &ports.RateLimitError{Step: ports.StepValidation}
+	isRateLimit := func(err error) bool { var r *ports.RateLimitError; return errors.As(err, &r) }
+	isRestricted := func(err error) bool { var a *AccessRestrictedError; return errors.As(err, &a) && !a.Undetermined }
+	isRejected := func(err error) bool { return errors.Is(err, ports.ErrRejected) }
+	none := func(err error) bool { return err == nil }
+	granted := testfakes.UserReply{User: ports.User{Login: "L", Scopes: []string{"repo", "delete_repo"}}}
+	for _, tc := range []struct {
+		name  string
+		reply testfakes.UserReply
+		reach Reach
+		ok    func(error) bool
+	}{
+		{"every scope", granted, ReachRepository, none},
+		{"a scope missing", testfakes.UserReply{User: ports.User{Scopes: []string{"repo"}}}, ReachGlobal,
+			func(err error) bool { return errors.Is(err, ErrPermissionRemoved) }},
+		{"401", testfakes.UserReply{Err: ports.ErrRejected}, ReachGlobal, isRejected},
+		{"untyped 401", testfakes.UserReply{Err: unexpected(401)}, ReachGlobal, isRejected},
+		{"rate limit", testfakes.UserReply{Err: rateLimit}, ReachGlobal, isRateLimit},
+		{"untyped 429", testfakes.UserReply{Err: unexpected(429)}, ReachGlobal, isRateLimit},
+		{"403", testfakes.UserReply{Err: unexpected(403)}, ReachGlobal, isRestricted},
+		{"typed 403", testfakes.UserReply{Err: &ports.ForbiddenError{}}, ReachGlobal, isRestricted},
+		{"network error", testfakes.UserReply{Err: &ports.NetworkError{}}, ReachUndetermined, none},
+		{"deadline", testfakes.UserReply{Err: context.DeadlineExceeded}, ReachUndetermined, none},
+		{"5xx", testfakes.UserReply{Err: unexpected(502)}, ReachUndetermined, none},
+		{"redirect", testfakes.UserReply{Err: unexpected(307)}, ReachUndetermined, none},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gw := &testfakes.Gateway{Users: []testfakes.UserReply{tc.reply}}
+			reach, err := ProbeAccess(context.Background(), gw, ports.NewSecret("t"), []string{ScopeRepo, ScopeDeleteRepo})
+			if reach != tc.reach || !tc.ok(err) {
+				t.Errorf("reach %v, error %v; want %v", reach, err, tc.reach)
+			}
+			if gw.CallCount(testfakes.MethodGetUser) != 1 || len(gw.Calls) != 1 {
+				t.Errorf("requests = %d, want one probe", len(gw.Calls))
+			}
+		})
+	}
+}
+
+// QA-P6-06: an answer that arrived keeps its class despite an interrupt; only
+// an aborted probe is "interrupted".
+func TestProbeAccessInterrupt(t *testing.T) {
+	t.Run("answer arrived", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		gw := &testfakes.Gateway{Users: []testfakes.UserReply{{Err: &ports.RateLimitError{}}},
+			OnCall: func(context.Context, string) error { cancel(); return nil }}
+		reach, err := ProbeAccess(ctx, gw, ports.NewSecret("t"), []string{ScopeRepo})
+		var limit *ports.RateLimitError
+		if reach != ReachGlobal || !errors.As(err, &limit) {
+			t.Errorf("reach %v, error %v; want the rate limit", reach, err)
+		}
+	})
+	t.Run("aborted", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		gw := &testfakes.Gateway{OnCall: func(ctx context.Context, _ string) error { cancel(); return ctx.Err() }}
+		if reach, err := ProbeAccess(ctx, gw, ports.NewSecret("t"), nil); reach != 0 || !errors.Is(err, ErrInterrupted) {
+			t.Errorf("reach %v, error %v; want ErrInterrupted", reach, err)
+		}
+	})
+	t.Run("already cancelled", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		gw := &testfakes.Gateway{}
+		reach, err := ProbeAccess(ctx, gw, ports.NewSecret("t"), nil)
+		if reach != 0 || !errors.Is(err, ErrInterrupted) || len(gw.Calls) != 0 {
+			t.Errorf("reach %v, error %v, requests %d", reach, err, len(gw.Calls))
+		}
+	})
+}
