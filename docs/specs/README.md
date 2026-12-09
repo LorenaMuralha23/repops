@@ -60,3 +60,15 @@ The header (title, status, Issue, date) is unnumbered. Then:
 12. **Open points**: Open questions for the owner, technical points for DEV, items handed to other specs, owner decisions recorded.
 
 Keep specs short. If a section has nothing specific, write "None".
+
+## Index
+
+The header of each spec is authoritative for its status; update this index in the same change that changes a header.
+
+| Spec | Issue | Approval decision |
+|---|---|---|
+| [UC-01 Connect GitHub account](uc-01-connect-github-account.md) | #9 | D-040 |
+| [UC-02 List owned repositories](uc-02-list-owned-repositories.md) | #10 | D-047 |
+| [UC-03 Select repositories](uc-03-select-repositories.md) | #11 | D-051 |
+| [UC-04 Change visibility](uc-04-change-visibility.md) | #13 | D-060 |
+| [UC-06 Execution safety and report](uc-06-execution-safety-and-report.md) | #12 | D-054 |
