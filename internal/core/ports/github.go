@@ -152,6 +152,10 @@ func (s Step) String() string {
 type NetworkError struct {
 	Step    Step
 	Timeout bool
+	// NotSent is true only when it is certain that no byte of a change request
+	// left the machine (UC-06 §4.6, S-6). false, the default, means it may
+	// have been sent, so the result of a change request is ambiguous.
+	NotSent bool
 }
 
 func (e *NetworkError) Error() string {

@@ -7,7 +7,7 @@
 | | |
 |---|---|
 | Phase | **MVP implementation** — UC-01 (#9), UC-02 (#10) and UC-03 (#11) delivered; UC-06 (#12) spec and implementation plan approved |
-| Current objective | Implement UC-06 in 6 slices per the approved plan (D-056), once the owner authorizes the start |
+| Current objective | Implement UC-06 in 6 slices per the approved plan (D-056) |
 | Active Issue | #12 UC-06: Bulk execution safety and result report |
 | Repository | https://github.com/LorenaMuralha23/repops |
 | Board | https://github.com/users/LorenaMuralha23/projects/14 |
@@ -20,7 +20,7 @@
 
 ## In progress
 
-- **#12 UC-06 Bulk execution safety and result report** — spec approved (D-054): [uc-06](specs/uc-06-execution-safety-and-report.md); [QA review](qa/spec-review-uc-06.md). Implementation plan approved (D-056): [plan](architecture/plans/uc-06-implementation-plan.md). Next: slice 1, after the owner authorizes the start of implementation.
+- **#12 UC-06 Bulk execution safety and result report** — spec approved (D-054): [uc-06](specs/uc-06-execution-safety-and-report.md); [QA review](qa/spec-review-uc-06.md). Implementation plan approved (D-056): [plan](architecture/plans/uc-06-implementation-plan.md). Slice 1 (foundations) implemented and QA-approved ([validation](qa/validation-uc-06-slice-1.md)); next: slice 2 (executor without copy), after the slice 1 merge.
 
 ## Pending decisions
 

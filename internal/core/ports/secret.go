@@ -3,10 +3,13 @@ package ports
 import (
 	"fmt"
 	"io"
+
+	"github.com/LorenaMuralha23/repops/internal/core/text"
 )
 
-// Redacted is printed instead of a secret value by every formatting path.
-const Redacted = "[REDACTED]"
+// Redacted is printed instead of a secret value by every formatting path. It
+// is the same mark text.Redact writes.
+const Redacted = text.Redacted
 
 // Secret holds a credential value (access token, refresh token, device code).
 // Every formatting path (fmt verbs, String, GoString, JSON, text) prints
