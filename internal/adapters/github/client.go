@@ -5,7 +5,8 @@
 //
 // Safety properties (S-16, S-17, AC-29, AC-44; UC-02 S-15, AC-27):
 //   - only four endpoints can be reached (allowlistTransport);
-//   - redirects are never followed and a request is never re-sent;
+//   - redirects are never followed, and the transport never re-sends a request
+//     (HTTP/1.1 only, no connection reuse; see newTransport);
 //   - secrets travel only in form bodies and the Authorization header, never
 //     in a URL or query string;
 //   - errors never embed a URL, a header or a raw body, and every
@@ -68,7 +69,7 @@ func New() *Client { return newClient(authBase, apiBase, requestTimeout) }
 // newClient builds a client for the given bases; tests point them at local
 // stub servers. Each request has its own overall timeout.
 func newClient(auth, api string, timeout time.Duration) *Client {
-	base := http.DefaultTransport.(*http.Transport).Clone()
+	base := newTransport()
 	return &Client{
 		authBase:   auth,
 		apiBase:    api,
