@@ -25,9 +25,13 @@ var preCheckPhrases = map[ports.PreCheck]Phrase{
 // The paths are written on the entry as soon as they are known, so that no
 // later verdict loses them. A path is reported as a copy only when verified.
 func (b *batch) copyRepository(r model.RepoSnapshot, entry *Entry) (v verdict, proceed bool) {
-	res := b.cfg.Copier.Copy(b.ctx, b.cfg.Access, r, b.op.Folder(),
+	res := b.cfg.Copier.Copy(b.ctx, b.access, r, b.op.Folder(),
 		func(path string) { entry.IncompleteFolder = path })
-	entry.IncompleteFolder = res.TempFolder
+	// A result the executor cannot trust does not erase the folder announced
+	// during the copy: a folder left on disk must not go unreported (QA-V88).
+	if res.TempFolder != "" || knownResult(res) {
+		entry.IncompleteFolder = res.TempFolder
+	}
 
 	copyFailed := func(phrase Phrase, said text.SafeText) (verdict, bool) {
 		return failed(ReasonCopyFailed, Detail{Phrase: phrase, Text: said}), false
@@ -60,10 +64,25 @@ func (b *batch) copyRepository(r model.RepoSnapshot, entry *Entry) (v verdict, p
 	return copyFailed(PhraseUnclassified, res.Text)
 }
 
+// knownResult reports that the copy ended in a way this version knows. A
+// "verified" result without a path is not one.
+func knownResult(res ports.CopyResult) bool {
+	switch res.Status {
+	case ports.CopyVerified:
+		return res.CopyPath != ""
+	case ports.CopyInterrupted, ports.CopyUnauthorized, ports.CopyForbidden, ports.CopyNotFound,
+		ports.CopyPreCheck, ports.CopyLocalError, ports.CopyNetworkError, ports.CopyMismatch,
+		ports.CopyUnclassified:
+		return true
+	default:
+		return false
+	}
+}
+
 // checkReferences compares the remote references with the copy (UC-06 §4.4,
 // the git rows). proceed is true only for RefsMatch (BR-17).
 func (b *batch) checkReferences(r model.RepoSnapshot, copyPath string) (v verdict, proceed bool) {
-	res := b.cfg.Copier.CheckReferences(b.ctx, b.cfg.Access, r, copyPath)
+	res := b.cfg.Copier.CheckReferences(b.ctx, b.access, r, copyPath)
 
 	notCompleted := func(phrase Phrase) (verdict, bool) {
 		return failed(ReasonRevalidationFailed, Detail{Phrase: phrase, Text: res.Text}), false
@@ -94,10 +113,13 @@ func (b *batch) checkReferences(r model.RepoSnapshot, copyPath string) (v verdic
 // gitForbidden classifies a git 403 with read-only probes (ADR-0006 item 7c):
 // GET /user, then, only if the credential works, the repository read. reason is
 // that of the step that got the 403. Nothing here lets the repository proceed.
+// An interrupt that aborts either probe gives "interrupted" (plan A-3).
 func (b *batch) gitForbidden(r model.RepoSnapshot, reason Reason, said text.SafeText) verdict {
 	undetermined := failed(reason, Detail{Phrase: PhraseForbiddenUndetermined, Text: said})
 
 	switch c, reach := b.probe(b.ctx); reach {
+	case 0:
+		return interrupted()
 	case auth.ReachGlobal:
 		return c.stopped()
 	case auth.ReachRepository:
@@ -106,11 +128,14 @@ func (b *batch) gitForbidden(r model.RepoSnapshot, reason Reason, said text.Safe
 	}
 
 	changed := failed(ReasonChangedSincePreview, Detail{})
-	state, err := b.cfg.Operation.Read(b.ctx, b.cfg.Access, r)
+	state, err := b.cfg.Operation.Read(b.ctx, b.access, r)
 	if err != nil {
 		err = normalize(err)
 		if c, ok := directStop(err); ok {
 			return c.stopped()
+		}
+		if b.aborted(err) {
+			return interrupted()
 		}
 		var unexpected *ports.UnexpectedError
 		if errors.As(err, &unexpected) && (unexpected.Redirect() || unexpected.Status == 404) {

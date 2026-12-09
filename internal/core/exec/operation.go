@@ -6,8 +6,8 @@
 // A deletion with copy also needs a verified copy and matching references from
 // the ports.LocalCopier before its change request.
 //
-// Not implemented yet: the pre-execution credential check, the interrupt rows,
-// the crash recovery and the output-failure stop.
+// Execute also runs the pre-execution credential check and applies the
+// interrupt, output-failure and crash rows. It starts no goroutine.
 package exec
 
 import (
@@ -90,13 +90,14 @@ type StateResult struct {
 type Observer interface {
 	// Starting is called before the repository at position (1-based) of the
 	// total confirmed ones is started (S-15). An error means the line could
-	// not be written; it is not acted on yet (S-14, a later slice).
+	// not be written: that repository and the rest are not started (S-14).
 	Starting(position, total int, r model.RepoSnapshot) error
 	// ChangeInFlight is true from just before the change request until the
-	// entry of its repository is recorded.
+	// entry of its repository is recorded. An interrupt seen right after the
+	// true call means no request is sent. After a crash there is no false call.
 	ChangeInFlight(inFlight bool)
-	// OutputFailed reports that writing output failed. It is not consulted yet
-	// (S-14, a later slice).
+	// OutputFailed reports that writing output failed, the stopping notice
+	// included. No further repository then starts (S-14).
 	OutputFailed() bool
 	// Recorded is called after the entry of the confirmed repository at
 	// position is recorded.

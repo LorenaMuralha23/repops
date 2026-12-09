@@ -34,7 +34,7 @@ func (b *batch) detached() (context.Context, context.CancelFunc) {
 func (b *batch) change(r model.RepoSnapshot) verdict {
 	ctx, cancel := b.detached()
 	defer cancel()
-	answer, err := b.cfg.Operation.Change(ctx, b.cfg.Access, r)
+	answer, err := b.cfg.Operation.Change(ctx, b.access, r)
 	b.lastChange = time.Now()
 
 	if err == nil {
@@ -106,7 +106,7 @@ func (b *batch) checkState(r model.RepoSnapshot, original Phrase) verdict {
 
 	ctx, cancel := b.detached()
 	defer cancel()
-	result, err := b.cfg.Operation.CheckState(ctx, b.cfg.Access, r)
+	result, err := b.cfg.Operation.CheckState(ctx, b.access, r)
 	if err != nil {
 		return b.stateCheckFailure(normalize(err), unknown)
 	}

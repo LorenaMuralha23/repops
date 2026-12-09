@@ -26,6 +26,17 @@ func failed(reason Reason, detail Detail) verdict {
 	return verdict{outcome: status.Failed, reason: reason, detail: detail}
 }
 
+// interrupted is the verdict of a started repository that an interrupt cut
+// short before its change request, with no copy running (D-054 OQ-4).
+func interrupted() verdict { return failed(ReasonInterrupted, Detail{}) }
+
+// aborted reports that a read before the change request was ended by the
+// interrupt: it then returns ctx.Err(). A response that did arrive keeps its
+// own row, so a batch stop is never hidden.
+func (b *batch) aborted(err error) bool {
+	return errors.Is(err, context.Canceled) && b.interrupted()
+}
+
 // cause is a batch-stopping failure (BR-18).
 type cause struct {
 	reason Reason
@@ -79,14 +90,20 @@ func directStop(err error) (cause, bool) {
 }
 
 // probe runs the one read-only check after any other 403 (ADR-0005 item 4a).
-// The cause is meaningful only with auth.ReachGlobal. Any other result than
-// global and repository-specific is undetermined.
+// The cause is meaningful only with auth.ReachGlobal. No Reach (zero) means the
+// interrupt aborted the probe, which a detached context never does. Any other
+// result than global and repository-specific is undetermined.
 func (b *batch) probe(ctx context.Context) (cause, auth.Reach) {
-	reach, err := auth.ProbeAccess(ctx, b.cfg.Gateway, b.cfg.Access, b.scopes())
+	reach, err := auth.ProbeAccess(ctx, b.cfg.Gateway, b.access, b.scopes())
 	switch reach {
 	case auth.ReachRepository:
 		return cause{}, auth.ReachRepository
 	case auth.ReachGlobal:
+	case 0:
+		if errors.Is(err, auth.ErrInterrupted) && b.interrupted() {
+			return cause{}, 0
+		}
+		return cause{}, auth.ReachUndetermined
 	default:
 		return cause{}, auth.ReachUndetermined
 	}
@@ -110,7 +127,7 @@ func (b *batch) probe(ctx context.Context) (cause, auth.Reach) {
 // (UC-06 §4.4, first match wins). proceed is true only when everything
 // matches; otherwise the verdict is final.
 func (b *batch) revalidate(r model.RepoSnapshot) (v verdict, proceed bool) {
-	state, err := b.cfg.Operation.Read(b.ctx, b.cfg.Access, r)
+	state, err := b.cfg.Operation.Read(b.ctx, b.access, r)
 	if err != nil {
 		return b.readFailure(normalize(err)), false
 	}
@@ -178,9 +195,13 @@ func (b *batch) readFailure(err error) verdict {
 		network    *ports.NetworkError
 	)
 	switch {
+	case b.aborted(err):
+		return interrupted()
 	case errors.As(err, &forbidden):
 		c, reach := b.probe(b.ctx)
 		switch reach {
+		case 0:
+			return interrupted()
 		case auth.ReachGlobal:
 			return c.stopped()
 		case auth.ReachRepository:

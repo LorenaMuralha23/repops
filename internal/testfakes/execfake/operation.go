@@ -60,6 +60,10 @@ type Operation struct {
 
 	Steps []Step
 
+	// IgnoreContext models a request that is sent and answered although the
+	// context is done, so that a check the executor misses shows.
+	IgnoreContext bool
+
 	// OnCall, if set, runs after a request is recorded and before its reply is
 	// taken, as if the request were in flight. A non-nil result is returned
 	// instead of the scripted reply.
@@ -116,7 +120,7 @@ func (o *Operation) CheckState(ctx context.Context, access ports.Secret, r model
 
 // send records one request and runs OnCall.
 func (o *Operation) send(ctx context.Context, method string, access ports.Secret, r model.RepoSnapshot) error {
-	if err := ctx.Err(); err != nil {
+	if err := ctx.Err(); err != nil && !o.IgnoreContext {
 		return err
 	}
 	o.Steps = append(o.Steps, Step{Method: method, Repo: r, Access: access, At: time.Now()})

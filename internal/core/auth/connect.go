@@ -270,7 +270,7 @@ func Connect(ctx context.Context, store ports.CredentialStore, gw ports.GitHubGa
 // pair was stored, so a later failure does not claim the entry is unchanged.
 func validateStored(ctx context.Context, store ports.CredentialStore, gw ports.GitHubGateway,
 	stored ports.Credential) (res ConnectResult, reason ReconnectReason, renewed bool, err error) {
-	cred, renewed, err := refreshIfNearExpiry(ctx, store, gw, stored)
+	cred, renewed, err := refreshIfNearExpiry(ctx, ctx, store, gw, stored)
 	switch {
 	case errors.Is(err, ports.ErrRejected):
 		return ConnectResult{}, StoredRejected, false, nil
