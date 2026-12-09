@@ -6,9 +6,9 @@
 
 | | |
 |---|---|
-| Phase | **MVP implementation** — UC-01 (#9), UC-02 (#10) and UC-03 (#11) delivered; UC-06 (#12) implemented (all six slices), awaiting owner approval |
-| Current objective | Close #12 (owner approval), then #13 and #14 |
-| Active Issue | #12 UC-06: Bulk execution safety and result report |
+| Phase | **MVP implementation** — UC-01 (#9), UC-02 (#10), UC-03 (#11) and UC-06 (#12) delivered; UC-04 (#13) spec approved (D-060), implementation plan next |
+| Current objective | DEV writes the implementation plan for #13, QA reviews it, the owner approves it, then the slices; then #14 |
+| Active Issue | #13 UC-04: Change repository visibility in bulk |
 | Repository | https://github.com/LorenaMuralha23/repops |
 | Board | https://github.com/users/LorenaMuralha23/projects/14 |
 
@@ -18,9 +18,11 @@
 - **#10 UC-02 List owned repositories** — Done (2026-12-07). `repops list` (GraphQL listing, page size 50, all-or-nothing output); AC-30 validated live on the machine account ([evidence](qa/live-ac-30-uc-02.md)). Spec: [uc-02](specs/uc-02-list-owned-repositories.md); decisions D-046..D-049.
 - **#11 UC-03 Select repositories** — Done (2026-12-08). `repops select` (interactive view with name filter), delivered in five slices; AC-25 (manual) and AC-27 (live) evidence on [#11](https://github.com/LorenaMuralha23/repops/issues/11). Spec: [uc-03](specs/uc-03-select-repositories.md); plan: [uc-03](architecture/plans/uc-03-implementation-plan.md); decisions D-050..D-053. AC-26 and the macOS/Linux parts wait for CI.
 
+- **#12 UC-06 Bulk execution safety and result report** — Done (2026-12-09), delivered in six slices. Spec: [uc-06](specs/uc-06-execution-safety-and-report.md) (D-054); plan: [uc-06](architecture/plans/uc-06-implementation-plan.md) (D-056); validations: [slice 1](qa/validation-uc-06-slice-1.md) .. [slice 6](qa/validation-uc-06-slice-6.md); decisions D-054..D-059. Verified at capability level only; there is still no production caller of `runBatch`: #13 and #14 add it and must re-verify the items in the slice 6 validation section 10 (call site with `Deps.GOOS`, session and earlier token; `OnCredentials`; real `Operation` and copier contract, QA-V86, V87, V93; Unix child tests, SIGPIPE and `-race` in CI; a real closed pipe; the owner's real-terminal look at the report; declined confirmation gives exit 4). QA-V94 is #50.
+
 ## In progress
 
-- **#12 UC-06 Bulk execution safety and result report** — spec approved (D-054): [uc-06](specs/uc-06-execution-safety-and-report.md); [QA review](qa/spec-review-uc-06.md). Implementation plan approved (D-056): [plan](architecture/plans/uc-06-implementation-plan.md). Slice 1 (foundations) implemented and QA-approved ([validation](qa/validation-uc-06-slice-1.md)); Slice 2 (executor without copy) implemented and QA-approved ([validation](qa/validation-uc-06-slice-2.md)); All six slices implemented and QA-approved ([slice 5](qa/validation-uc-06-slice-5.md), [slice 6](qa/validation-uc-06-slice-6.md)); slice 6 wires `runBatch` (signals, progress line, SIGPIPE, exit status, crash message on stderr, child-process tests on Windows). Interrupt notice rule: D-058. Owner items at the slice 6 gate: QA-V104 (extra stderr line when the report cannot be written; not in the spec) and QA-V107 (plan §6.7/§7.1 edits). There is still no production caller of `runBatch`; #13 and #14 add it and must re-verify: pass `Deps.GOOS`, the session and the earlier token; set `OnCredentials`; real copier contract (QA-V86, V87, V93); Unix child tests, SIGPIPE and `-race` in CI; a real closed pipe on Windows; the owner's real-terminal look at the report; declined confirmation gives exit 4. Closing #12 needs the owner's approval. QA-V94 is #50.
+- **#13 UC-04 Change visibility in bulk** — spec approved (D-060): [uc-04](specs/uc-04-change-visibility.md); [QA review](qa/spec-review-uc-04.md). BR-07 amended (Actions logs). Next: DEV implementation plan, QA plan review, owner approval, then slices. Live runs (AC-23, steps L0..L3 and L5..L8, run by the owner) each need the exact operation list approved first. D-059 records the owner's approvals at the UC-06 slice 6 gate.
 
 ## Pending decisions
 
@@ -49,6 +51,6 @@ None.
 
 - [CLAUDE.md](../CLAUDE.md) · [Workflow](engineering/development-workflow.md) · [Board integration](engineering/github-projects.md) · [Decisions](decisions.md)
 - Product: [Vision (hypotheses)](product/vision.md) · [Discovery](product/discovery.md) · [Reference analysis](product/reference-analysis.md) · [MVP](product/mvp.md) · [Requirements](product/requirements.md) · [Business rules](product/business-rules.md)
-- Specs: [README](specs/README.md) · [UC-01](specs/uc-01-connect-github-account.md) · [UC-02](specs/uc-02-list-owned-repositories.md) · [UC-03](specs/uc-03-select-repositories.md) · [UC-06](specs/uc-06-execution-safety-and-report.md)
+- Specs: [README](specs/README.md) · [UC-01](specs/uc-01-connect-github-account.md) · [UC-02](specs/uc-02-list-owned-repositories.md) · [UC-03](specs/uc-03-select-repositories.md) · [UC-04](specs/uc-04-change-visibility.md) · [UC-06](specs/uc-06-execution-safety-and-report.md)
 - Architecture: [Proposal](architecture/mvp-architecture-proposal.md) · [ADRs](architecture/adr/) · [Test strategy](architecture/test-strategy.md) · [PoC plan](architecture/poc-plan.md) · [UC-01 plan](architecture/plans/uc-01-implementation-plan.md) · [UC-02 plan](architecture/plans/uc-02-implementation-plan.md) · [UC-03 plan](architecture/plans/uc-03-implementation-plan.md) · [UC-06 plan](architecture/plans/uc-06-implementation-plan.md)
 - QA: [MVP spec review](qa/spec-review-mvp.md) · [Architecture review](qa/architecture-review-mvp.md) · [UC-01 spec review](qa/spec-review-uc-01.md) · [UC-02 spec review](qa/spec-review-uc-02.md) · [UC-03 spec review](qa/spec-review-uc-03.md) · slice validations and live evidence in `qa/` · [Learning log](learning/learning-log.md)
