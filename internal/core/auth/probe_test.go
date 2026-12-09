@@ -207,6 +207,22 @@ func TestProbeAccessInterrupt(t *testing.T) {
 			t.Errorf("reach %v, error %v; want ErrInterrupted", reach, err)
 		}
 	})
+	// QA-V90: a failure that does not classify, under an interrupt, reads as
+	// interrupted, whatever the error is.
+	t.Run("unclassified failure under an interrupt", func(t *testing.T) {
+		for name, e := range map[string]error{
+			"network": &ports.NetworkError{},
+			"5xx":     &ports.UnexpectedError{Status: 502},
+			"404":     &ports.UnexpectedError{Status: 404},
+		} {
+			ctx, cancel := context.WithCancel(context.Background())
+			gw := &testfakes.Gateway{Users: []testfakes.UserReply{{Err: e}},
+				OnCall: func(context.Context, string) error { cancel(); return nil }}
+			if reach, err := ProbeAccess(ctx, gw, ports.NewSecret("t"), nil); reach != 0 || !errors.Is(err, ErrInterrupted) {
+				t.Errorf("%s: reach %v, error %v; want ErrInterrupted", name, reach, err)
+			}
+		}
+	})
 	t.Run("already cancelled", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()

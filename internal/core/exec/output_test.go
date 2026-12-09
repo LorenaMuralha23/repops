@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/LorenaMuralha23/repops/internal/core/exec"
 	"github.com/LorenaMuralha23/repops/internal/core/ports"
@@ -130,6 +131,39 @@ func TestStopPrecedence(t *testing.T) {
 					t.Errorf("stop = %+v, want %q", report.Stop, tc.want)
 				}
 				h.counts(2, 0, 0, 0)
+			})
+		})
+	}
+}
+
+// QA-V91 (4): after a batch stop or an output failure the spacing wait is
+// skipped: nothing more starts, so nothing waits for 1 s.
+func TestNoSpacingWaitAfterAStop(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		script func(*harness)
+		want   exec.Reason
+	}{
+		{"batch stop", func(h *harness) {
+			h.fake.Changes[1] = []execfake.ChangeReply{{Err: &ports.RateLimitError{}}}
+		}, exec.ReasonRateLimit},
+		{"output failure", func(h *harness) {
+			h.during = func(_ context.Context, method string, _ int64) {
+				h.outputFailed = h.outputFailed || method == execfake.MethodChange
+			}
+		}, exec.ReasonOutputFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newHarness(t, deletion, 3)
+				tc.script(h)
+				start := time.Now()
+				report := h.run(context.Background())
+				if elapsed := time.Since(start); elapsed != 0 {
+					t.Errorf("the run waited for %v after the stop", elapsed)
+				}
+				check(t, report.Entries[1], want{outcome: status.NotExecuted, reason: tc.want})
+				check(t, report.Entries[2], want{outcome: status.NotExecuted, reason: tc.want})
 			})
 		})
 	}

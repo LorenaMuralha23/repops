@@ -220,3 +220,20 @@ func TestRevalidationForbidden(t *testing.T) {
 		})
 	}
 }
+
+// QA-V91 (3): a read is "interrupted" only when the interrupt is set. A
+// cancellation error that nobody asked for is a failed revalidation.
+func TestStrayCancellationIsNotAnInterrupt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, deletion, 2)
+		h.fake.Reads[1] = []execfake.ReadReply{{Err: context.Canceled}}
+		report := h.run(context.Background())
+		check(t, report.Entries[0], want{outcome: status.Failed, reason: exec.ReasonRevalidationFailed,
+			phrase: exec.PhraseUnexpected})
+		check(t, report.Entries[1], succeeded)
+		if report.Stop != (exec.Stop{}) {
+			t.Errorf("stop = %+v", report.Stop)
+		}
+		h.counts(1, 1, 0, 0)
+	})
+}

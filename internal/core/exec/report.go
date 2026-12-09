@@ -97,7 +97,14 @@ type Entry struct {
 
 // Stop is what stopped the batch: a BR-18 failure, a pre-execution failure
 // (UC-06 §4.2), an output failure or an interrupt. The zero value means that
-// nothing did; an interrupt that left nothing undone is not recorded.
+// nothing did, and the report then shows no notice.
+//
+// An interrupt is recorded only when it cut something short: a repository was
+// not started because of it, or a started one ended "interrupted" (D-058,
+// QA-V89). An interrupt that arrived while the last repository finished with
+// its real outcome, a success or a failure, is not recorded, and neither is an
+// output failure that arrived then: nothing was stopped. The exit status does
+// not depend on this field.
 type Stop struct {
 	Reason Reason
 	Retry  Retry
