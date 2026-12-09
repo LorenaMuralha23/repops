@@ -6,8 +6,8 @@
 
 | | |
 |---|---|
-| Phase | **MVP implementation** — UC-01 (#9), UC-02 (#10), UC-03 (#11) and UC-06 (#12) delivered; UC-04 (#13) spec approved (D-060), implementation plan next |
-| Current objective | DEV writes the implementation plan for #13, QA reviews it, the owner approves it, then the slices; then #14 |
+| Phase | **MVP implementation** — UC-01 (#9), UC-02 (#10), UC-03 (#11) and UC-06 (#12) delivered; UC-04 (#13) spec approved (D-060) and implementation plan approved (D-061) |
+| Current objective | Start #13 implementation per the plan: step zero (Windows console spike), then slice 1 (transport), each with the owner's go-ahead; then #14 |
 | Active Issue | #13 UC-04: Change repository visibility in bulk |
 | Repository | https://github.com/LorenaMuralha23/repops |
 | Board | https://github.com/users/LorenaMuralha23/projects/14 |
@@ -22,7 +22,7 @@
 
 ## In progress
 
-- **#13 UC-04 Change visibility in bulk** — spec approved (D-060): [uc-04](specs/uc-04-change-visibility.md); [QA review](qa/spec-review-uc-04.md). BR-07 amended (Actions logs). Next: DEV implementation plan, QA plan review, owner approval, then slices. Live runs (AC-23, steps L0..L3 and L5..L8, run by the owner) each need the exact operation list approved first. D-059 records the owner's approvals at the UC-06 slice 6 gate.
+- **#13 UC-04 Change visibility in bulk** — spec approved (D-060): [uc-04](specs/uc-04-change-visibility.md); [QA review](qa/spec-review-uc-04.md). BR-07 amended (Actions logs). Plan approved (D-061): [plan](architecture/plans/uc-04-implementation-plan.md); [QA plan review](qa/plan-review-uc-04.md); six slices, one PR each, with the standing commit and PR authorization only after QA approves each slice (merges stay with the owner); spec clarifications SI-1..SI-5 written into the spec. Next: step zero (Windows console spike), then slice 1 (whole-client HTTP/1.1 transport), each needing the owner's go-ahead to start. Live runs (AC-23, steps L0..L3 and L5..L8, run by the owner) each need the exact operation list approved first. D-059 records the owner's approvals at the UC-06 slice 6 gate.
 
 ## Pending decisions
 
@@ -52,5 +52,5 @@ None.
 - [CLAUDE.md](../CLAUDE.md) · [Workflow](engineering/development-workflow.md) · [Board integration](engineering/github-projects.md) · [Decisions](decisions.md)
 - Product: [Vision (hypotheses)](product/vision.md) · [Discovery](product/discovery.md) · [Reference analysis](product/reference-analysis.md) · [MVP](product/mvp.md) · [Requirements](product/requirements.md) · [Business rules](product/business-rules.md)
 - Specs: [README](specs/README.md) · [UC-01](specs/uc-01-connect-github-account.md) · [UC-02](specs/uc-02-list-owned-repositories.md) · [UC-03](specs/uc-03-select-repositories.md) · [UC-04](specs/uc-04-change-visibility.md) · [UC-06](specs/uc-06-execution-safety-and-report.md)
-- Architecture: [Proposal](architecture/mvp-architecture-proposal.md) · [ADRs](architecture/adr/) · [Test strategy](architecture/test-strategy.md) · [PoC plan](architecture/poc-plan.md) · [UC-01 plan](architecture/plans/uc-01-implementation-plan.md) · [UC-02 plan](architecture/plans/uc-02-implementation-plan.md) · [UC-03 plan](architecture/plans/uc-03-implementation-plan.md) · [UC-06 plan](architecture/plans/uc-06-implementation-plan.md)
+- Architecture: [Proposal](architecture/mvp-architecture-proposal.md) · [ADRs](architecture/adr/) · [Test strategy](architecture/test-strategy.md) · [PoC plan](architecture/poc-plan.md) · [UC-01 plan](architecture/plans/uc-01-implementation-plan.md) · [UC-02 plan](architecture/plans/uc-02-implementation-plan.md) · [UC-03 plan](architecture/plans/uc-03-implementation-plan.md) · [UC-06 plan](architecture/plans/uc-06-implementation-plan.md) · [UC-04 plan](architecture/plans/uc-04-implementation-plan.md)
 - QA: [MVP spec review](qa/spec-review-mvp.md) · [Architecture review](qa/architecture-review-mvp.md) · [UC-01 spec review](qa/spec-review-uc-01.md) · [UC-02 spec review](qa/spec-review-uc-02.md) · [UC-03 spec review](qa/spec-review-uc-03.md) · slice validations and live evidence in `qa/` · [Learning log](learning/learning-log.md)
