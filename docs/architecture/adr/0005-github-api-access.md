@@ -1,6 +1,6 @@
 # ADR-0005: GitHub API Access: Plain HTTP, GraphQL Listing, REST Writes, Fail-Closed Revalidation
 
-- **Status:** Accepted (D-033), 2026-12-06. Standard `net/http` client, no SDK. Redirect mapping and recommendations (a)–(d) accepted (D-032) after PoC-4; items 4–6 required by D-022 and BR-17 / FR-34 / FR-35.
+- **Status:** Accepted (D-033), 2026-12-06. Standard `net/http` client, no SDK. Redirect mapping and recommendations (a)–(d) accepted (D-032) after PoC-4; items 4–6 required by D-022 and BR-17 / FR-34 / FR-35. Items 3 and 4 amended by D-056 (2026-12-08): HTTP/1.1 transport; revalidation detail for other 4xx.
 - **Issue:** [#8](https://github.com/LorenaMuralha23/repops/issues/8)
 
 ## Context
@@ -22,6 +22,8 @@ RepOps needs about 7 GitHub calls. It must never retry a change request (FR-35) 
    | Delete | `DELETE /repos/{owner}/{repo}` |
 
 3. **Redirects.** The client's `CheckRedirect` returns `http.ErrUseLastResponse`, so **no request follows a redirect**. A 301 on revalidation, or a 307 on PATCH/DELETE, maps to "changed since preview", and the request is **not** re-sent.
+
+   *Amendment (D-056; not implemented yet):* disabling redirects is not enough to keep a request from being re-sent. Go's HTTP/2 client re-sends on `REFUSED_STREAM` or `GOAWAY`, including `DELETE` and `PATCH`, and its HTTP/1.1 client can re-send on a reused connection. Change requests therefore use HTTP/1.1 only, without connection reuse: `Protocols` with HTTP/1 only, `ForceAttemptHTTP2 = false`, an empty `TLSNextProto` map, `TLSClientConfig.NextProtos = ["http/1.1"]` and `DisableKeepAlives = true`; no `Idempotency-Key` or `X-Idempotency-Key` header; still behind the network allowlist and the no-redirect rule. In #13 these settings apply to the **whole** client, so one transport serves every request. A test uses the production constructor against a TLS stub that offers `h2`, adding only the test root certificate: HTTP/1.1 is negotiated and exactly one request arrives when the connection is dropped ([UC-06 plan](../plans/uc-06-implementation-plan.md) §4.3, §6.3, D-10).
 4. **Tri-state revalidation** (QA-A03). The `Revalidator` returns:
 
    | Result | When | Executor action |
@@ -30,7 +32,7 @@ RepOps needs about 7 GitHub calls. It must never retry a change request (FR-35) 
    | `mismatch` | 200 with any difference, 301, or 404 | `failed` "changed since preview" (or `skipped` per BR-13, e.g. `archived: true` for a visibility change, D-032) |
    | `error` | Network error, timeout, 5xx, unparseable body | `failed` "revalidation could not be completed" (FR-31), with the cause as sanitized detail (BR-17, FR-34) |
    | 403 → **item 4a** | 403 that is **not** a rate limit (QA-A16; D-036/D-037) | Classified by item 4a: global → BR-18 stop; repository-specific or ambiguous → `failed` "revalidation could not be completed", detail "remote authorization refused (HTTP 403)" (plus "; cause could not be determined" when ambiguous) |
-   | `error` | Any other 4xx not listed in this table (QA-A16) | `failed` "revalidation could not be completed", with GitHub's sanitized message as detail. Single reason per the amended BR-17 / FR-34 (QA-A19) |
+   | `error` | Any other 4xx not listed in this table (QA-A16) | `failed` "revalidation could not be completed", with detail "unexpected response from GitHub: <GitHub's sanitized message>" (amended by D-056). Single reason per the amended BR-17 / FR-34 (QA-A19) |
    | `error` → batch stop | 401, or 403/429 rate limit | BR-18 (`CredentialRejected` / `RateLimited(resetAt)`) |
 
    The executor matches on the result **exhaustively**. Any unknown value is treated as `error`, never as `match`. The 403 rate-limit test uses GitHub's signals (`x-ratelimit-remaining: 0` or a secondary-limit message / `retry-after`); PoC-4 showed a non-rate-limit 403 carries `x-ratelimit-remaining` > 0.

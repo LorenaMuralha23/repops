@@ -1,6 +1,7 @@
 # UC-06: Bulk Execution Safety and Result Report
 
 - **Status: Approved (D-054), 2026-12-08** — all suggestions S-1..S-17 approved and OQ-1..OQ-6 decided as option (a) (revision 3; QA findings QA-S6-01..QA-S6-23 addressed and approved by QA)
+- **Amended by D-056 (2026-12-08):** the "try again later" detail (§4.6, §4.11, AC-10), the path used by the restore commands (§4.12) and one known limitation (§10); see the [implementation plan](../architecture/plans/uc-06-implementation-plan.md) §12
 - **Issue:** [#12](https://github.com/LorenaMuralha23/repops/issues/12)
 - **Date:** 2026-12-08
 - Structure, labels and AC levels: [docs/specs/README.md](README.md)
@@ -160,7 +161,7 @@ Applies to every revalidation and reference check. **First match wins.** No chan
 | **403 refusing a visibility change because the repository is archived** (archived after its revalidation) | `failed` "refused by GitHub" [AD D-054 (OQ-1)], GitHub's sanitized message as detail. No probe. **Not** `skipped`, **not** "remote authorization refused (HTTP 403)", **not** "insufficient permission" | Continues | [AR BR-13, FR-17], [AD ADR-0005 item 4a row 3]; QA-A29 |
 | Any other 403: one `GET /user` probe → global (401, rate limit, 403, or a required permission missing) | `failed` with the stop reason | Stops | [AR BR-18], [AD ADR-0005 item 4a] |
 | Same, probe shows repository-specific or cannot tell | `failed` "remote authorization refused (HTTP 403)" | Continues | [AR BR-18, FR-31], [AD D-038(1)] |
-| 422 "previous visibility change is still in progress" | `failed` "refused by GitHub" [AD D-054 (OQ-1)], GitHub's message plus a "try again later" hint | Continues | [AR FR-19, BR-11] |
+| 422 "previous visibility change is still in progress" | `failed` "refused by GitHub" [AD D-054 (OQ-1)], detail "try again later: <GitHub's sanitized message>" (amended by D-056) | Continues | [AR FR-19, BR-11] |
 | 404 | `failed` "repository not found" | Continues | [S-6] |
 | Other 4xx | `failed` "refused by GitHub" [AD D-054 (OQ-1)], GitHub's sanitized message | Continues | [AR FR-31 "other"] |
 | Not sent, and it is **certain** that nothing left the machine | `failed` "network error" | Continues | [AR FR-31]; [S-6] |
@@ -244,6 +245,7 @@ Any phrase listed in BR-10, BR-17 or ADR-0006 may therefore be followed by `": <
 | "network error" (includes timeouts [S-8]) | same; "change not applied", "verify on GitHub" [S-7] | [AR BR-10, BR-17] |
 | "unclassified git failure" | "local copy failed", "revalidation could not be completed" | [AR BR-10, BR-17] |
 | "unexpected response from GitHub" | "revalidation could not be completed" (5xx, unreadable, other 4xx), "change not applied", "verify on GitHub" | [S-8] |
+| "try again later" | "refused by GitHub", for the "previous visibility change is still in progress" refusal, followed by GitHub's message | [AR FR-19] (added by D-056) |
 | "cause could not be determined" | "remote authorization refused (HTTP 403)" on a change request, followed by GitHub's message | [AR BR-18] |
 | "a required permission was removed" | "insufficient permission" | [AR BR-18] |
 | "single sign-on authorization required" | "access restricted by GitHub" | [AD ADR-0005 item 4a] |
@@ -270,7 +272,7 @@ Any phrase listed in BR-10, BR-17 or ADR-0006 may therefore be followed by `": <
 1. [S-13] After a batch stop, interrupt or output failure, one notice saying what stopped the batch, with the retry-after value when known.
 2. Entries grouped by outcome, in the order succeeded, skipped, failed, unknown, then not executed under a heading that says these were **not started** [AR FR-29: visibly separate from execution failures]. Empty groups are omitted; within a group, processing order. An entry shows the full name `owner/name` (never truncated; identifier not shown), reason, detail, retry after, and when applicable **local copy** (path of a verified copy) or **incomplete copy folder** (path).
 3. [S-13] The next step (§6), once for each distinct cause present.
-4. [AR FR-29, BR-08] When at least one verified copy exists: how to restore a working copy and how to re-publish it, once. [S-12] The copy path in these commands is quoted so that a path with spaces works.
+4. [AR FR-29, BR-08] When at least one verified copy exists: how to restore a working copy and how to re-publish it, once. The commands use the path of one verified copy (the first that can be quoted safely) and say that any copy path listed above can be used in its place. [S-12] The path is quoted so that the shell receives it unchanged, spaces and special characters included; when that cannot be guaranteed, a placeholder is shown instead. (Amended by D-056.)
 5. [AR FR-30] Totals: all five outcomes, including zeros, with `failed` and `unknown` (execution failures) shown apart from `not executed`. `not executed` is never counted as `failed`.
 
 [S-14] The report goes to standard output (short errors to standard error, as `repops list`); RepOps writes it to no file.
@@ -342,7 +344,7 @@ All offline ACs use fakes for the ports, the test operation and fake caller of �
 - **AC-07** (FR-35, BR-11; offline) Given each non-success response of §4.6 in turn, then exactly one change request is recorded per repository, plus at most the read-only probe or state check stated there.
 - **AC-08** (FR-31, BR-18, D-038(1)(2); offline) Given a non-archived 403 on the change request of repository 3 of 5, when the probe returns 200 with the required scopes, then 3 is `failed` "remote authorization refused (HTTP 403)" with GitHub's sanitized message as detail and 4–5 are processed; with a probe timeout, the detail adds "cause could not be determined"; it never says "insufficient permission". When the probe returns, separately, 401, a rate limit, 403, and 200 without `repo` (visibility) or `delete_repo` (deletion), and when the 403 carries `X-GitHub-SSO` (no probe), then 3 is `failed` with the matching stop reason and 4–5 are `not executed` with it; for the missing scope the detail is "a required permission was removed".
 - **AC-09** (BR-13, FR-17, QA-A29; offline) Given a visibility change where repository 2 of 3 passes revalidation and its change request gets 403 "Repository was archived so is read-only.", then 2 is `failed` "refused by GitHub" with that message as detail, no probe is sent, it is neither `skipped` nor "remote authorization refused (HTTP 403)" nor "insufficient permission", it is not unarchived, and 1 and 3 are processed. With a different 403 text and a successful probe, it is `failed` "remote authorization refused (HTTP 403)" with that text.
-- **AC-10** (FR-19, FR-31, BR-20; offline) Given the 422 "still in progress" response, then `failed` with GitHub's message and the "try again later" hint. [S-6] A 404 on the change request gives "repository not found"; a request that certainly never left gives "network error" with no state check, while a network error after which transmission is not certain gets a state check.
+- **AC-10** (FR-19, FR-31, BR-20; offline) Given the 422 "still in progress" response, then `failed` "refused by GitHub" with detail "try again later: <GitHub's sanitized message>". (Amended by D-056.) [S-6] A 404 on the change request gives "repository not found"; a request that certainly never left gives "network error" with no state check, while a network error after which transmission is not certain gets a state check.
 
 **Credential and batch stops**
 
@@ -394,6 +396,7 @@ All offline ACs use fakes for the ports, the test operation and fake caller of �
 - GitHub cannot address writes by identifier (TQ-1, D-022).
 - No report after abrupt termination, and no history: the user must check GitHub [AD D-035]. [S-15] The progress lines are then the only trace of how far the batch got.
 - A deletion reported "change not applied" after a timeout may still be applied later by GitHub.
+- [S-14] A failure of standard output alone is found only when the report is written, because nothing is written there during execution; it does not stop the batch. (Added by D-056.)
 - [S-16] A push that lands between the reference check and the delete is not in the copy.
 - The crash handler covers the main goroutine; a panic on another goroutine (for example inside a library) ends the process without a report.
 - Recognizing the archived refusal and "still in progress" depends on GitHub's message text.
