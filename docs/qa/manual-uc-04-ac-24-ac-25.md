@@ -1,6 +1,7 @@
 # UC-04 AC-24 and AC-25: Manual Procedure with the Visibility Harness
 
-- **Status: Prepared, not run.** Written by DEV in UC-04 slice 6 ([plan](../architecture/plans/uc-04-implementation-plan.md) §10.1, §10.2). The owner runs it; DEV and QA never claim AC-24 or AC-25 as done. Evidence goes on [#13](https://github.com/LorenaMuralha23/repops/issues/13) as described in "What to record".
+- **Status: Run by the owner on 2026-12-10 in Windows Terminal, PowerShell 5.1 in classic conhost and cmd in classic conhost: steps 1 to 8 and B1/B2 passed in all three, step 9 and the D-062 observations recorded, B3 not verified (allowed), B4 observed. Evidence on [#13](https://github.com/LorenaMuralha23/repops/issues/13).**
+- **Original status: Prepared, not run.** Written by DEV in UC-04 slice 6 ([plan](../architecture/plans/uc-04-implementation-plan.md) §10.1, §10.2). The owner runs it; DEV and QA never claim AC-24 or AC-25 as done. Evidence goes on [#13](https://github.com/LorenaMuralha23/repops/issues/13) as described in "What to record".
 - **Spec:** [UC-04](../specs/uc-04-change-visibility.md) §7 "Manual steps A" (AC-24, steps 1 to 9, with the three observation items approved by D-062) and "Manual steps B" (AC-25, steps B1 to B4; B3 reduced to standard error by OQ-8). The steps below follow the spec's numbering; where this document adds key presses or commands, the spec's expected results are unchanged.
 - **No GitHub, no keychain.** The harness never contacts GitHub, never reads or writes the system keychain and writes no file. Do **not** run the real `repops visibility` for these steps: in a real terminal it reads your repositories from GitHub and changes them if you confirm.
 - Windows only (D-025). The Unix variants wait for CI.

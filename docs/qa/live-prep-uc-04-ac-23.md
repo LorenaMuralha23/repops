@@ -1,6 +1,7 @@
 # UC-04 AC-23: Live Run Preparation (Proposed Operation List)
 
-- **Status: Proposed, not approved, not run.** Prepared by DEV in UC-04 slice 6 ([plan](../architecture/plans/uc-04-implementation-plan.md) §10.3). **Nothing in this document may be executed until the owner approves this exact operation list** (spec AC-23, D-026, D-060 OQ-4) and QA has confirmed the pre-run checklist (QA-S4-3). The approval of the procedure (D-060) does not replace this approval.
+- **Status: Approved by the owner and run on 2026-12-10 (all steps passed; L8: authorization revoked and fixtures deleted). Evidence on [#13](https://github.com/LorenaMuralha23/repops/issues/13).** The text below is the procedure as approved; it is kept for reference and must not be re-run without a new approval.
+- **Original status: Proposed, not approved, not run.** Prepared by DEV in UC-04 slice 6 ([plan](../architecture/plans/uc-04-implementation-plan.md) §10.3). **Nothing in this document may be executed until the owner approves this exact operation list** (spec AC-23, D-026, D-060 OQ-4) and QA has confirmed the pre-run checklist (QA-S4-3). The approval of the procedure (D-060) does not replace this approval.
 - **Spec:** [UC-04](../specs/uc-04-change-visibility.md) §7 "Live procedure (AC-23)": steps L0 to L3 and L5 to L8. **L4 is left out** (D-060).
 - **Who runs it:** the owner, typing every command (OQ-4). DEV and QA never run it and never claim it.
 - **Account:** the machine account `yeahOkLu23` only. The owner's personal account and its repositories are never named or touched.
