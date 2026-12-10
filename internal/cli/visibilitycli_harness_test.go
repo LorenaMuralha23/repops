@@ -73,6 +73,9 @@ type visSetup struct {
 	gw     *testfakes.Gateway
 	repos  *testfakes.Repository
 	scopes []string // scopes of the guard's GET /user; default "repo"
+	// repoGateway, if set, is Deps.Repositories instead of repos (the harness's
+	// stateful fake, slice 6).
+	repoGateway ports.RepositoryGateway
 
 	// fake makes the test-only selection step return these snapshots, all selected,
 	// with step's session (default: the credential of the store).
@@ -191,6 +194,9 @@ func startVisibility(t *testing.T, su visSetup) *visRun {
 		goos = "windows"
 	}
 	deps := Deps{Store: store, Gateway: gw, Repositories: repos, GOOS: goos, Location: utcMinus3, Terminal: term}
+	if su.repoGateway != nil {
+		deps.Repositories = su.repoGateway
+	}
 	if su.noRepos {
 		deps.Repositories = nil
 	}
