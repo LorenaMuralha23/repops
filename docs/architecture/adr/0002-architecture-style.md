@@ -36,6 +36,8 @@ Business rules must not depend on the CLI, and abstractions for features that do
 
    *Amendment (D-057):* `Outcome` is in `internal/core/status`, not in `internal/core/exec`, as the approved plan places it, next to the exit-status classifier that reads it ([UC-06 plan](../plans/uc-06-implementation-plan.md) §2).
 2. **Exactly three ports.** Each has a production adapter and a test fake that are both used today. `core` imports no adapter, no `cli` and no terminal library.
+
+   *Amendment (D-061):* One GitHub port, two interfaces, one adapter: `GitHubGateway` (authentication and listing) and `RepositoryGateway` (single-repository read and visibility change), both implemented by `adapters/github.Client`; the port count is still three kinds of outside world (GitHub, local git, credential store). The split is interface segregation: the guard, listing, permission and probe code see no write method ([UC-04 plan](../plans/uc-04-implementation-plan.md) §4.2, D-2, D-8).
 3. **`ConfirmedSet`** is immutable. It can only be built from a `Preview` plus a successful `Confirmation`, and it holds snapshots keyed by stable ID. The executor never re-resolves names (BR-17).
 4. **Revalidation is tri-state** (`match` / `mismatch` / `error`); only `match` proceeds (QA-A03; details in ADR-0005 and ADR-0006).
 5. **Serial execution.** No goroutines in the batch executor. Concurrency is not needed (GitHub asks for serial requests), and serial execution keeps the crash handler effective (ADR-0008).

@@ -11,13 +11,16 @@ import (
 )
 
 // GitHubGateway is the GitHub port (ADR-0002 item 2): the authentication
-// subset used by UC-01 (ADR-0003) and the UC-02 listing; later use cases add
-// their methods here.
+// subset used by UC-01 (ADR-0003) and the UC-02 listing. The single-repository
+// read and the visibility change are the second interface of the same port,
+// RepositoryGateway (UC-04 plan §4.2).
 //
 // Every method sends at most one request and never retries or follows a
-// redirect (S-16, ADR-0005 items 3 and 5). If ctx is already done, or is
-// cancelled while the request is in flight, the method returns ctx.Err()
-// unwrapped, so callers can tell an interrupt from a network failure.
+// redirect (S-16, ADR-0005 items 3 and 5); the adapter's transport also never
+// re-sends a request on its own (HTTP/1.1 only, no connection reuse). If ctx
+// is already done, or is cancelled while the request is in flight, the method
+// returns ctx.Err() unwrapped, so callers can tell an interrupt from a network
+// failure.
 //
 // Errors besides ctx.Err(): ErrDenied, ErrExpired, ErrRejected,
 // *NetworkError, *RateLimitError, *UnexpectedError and (listing only)
@@ -128,6 +131,8 @@ const (
 	StepRefresh
 	StepValidation
 	StepListing
+	StepRepositoryRead
+	StepVisibilityChange
 )
 
 func (s Step) String() string {
@@ -142,6 +147,10 @@ func (s Step) String() string {
 		return "credential validation"
 	case StepListing:
 		return "repository listing"
+	case StepRepositoryRead:
+		return "repository read"
+	case StepVisibilityChange:
+		return "visibility change"
 	default:
 		return "GitHub request"
 	}

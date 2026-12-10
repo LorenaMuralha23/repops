@@ -84,9 +84,10 @@ type TreeEntry struct {
 	Kind EntryKind
 }
 
-// ForbiddenError: a 403 that is not a rate limit (spec §4.5 row 4). The
-// caller classifies it with the ADR-0005 item 4a probe; SSO means the
-// response carried an X-GitHub-SSO header, which needs no probe.
+// ForbiddenError: a 403 that is not a rate limit (UC-02 spec §4.5 row 4; also
+// returned by RepositoryGateway). The caller classifies it with the ADR-0005
+// item 4a probe; SSO means the response carried an X-GitHub-SSO header, which
+// needs no probe.
 type ForbiddenError struct {
 	Step Step
 	SSO  bool

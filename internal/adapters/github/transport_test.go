@@ -5,9 +5,13 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"io"
+	"log"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -52,6 +56,7 @@ func newH2Stub(t *testing.T) *h2Stub {
 	}))
 	s.srv.EnableHTTP2 = true
 	s.srv.Config.ConnState = s.connState
+	s.srv.Config.ErrorLog = log.New(io.Discard, "", 0) // an untrusted-certificate test logs handshake errors
 	s.srv.StartTLS()
 	t.Cleanup(s.srv.Close)
 	return s
@@ -90,9 +95,10 @@ func (s *h2Stub) productionClient(t *testing.T) *Client {
 	return c
 }
 
-// slice1Methods are the gateway methods that exist in slice 1. Slice 2 adds
-// the repository GET and the PATCH.
-func slice1Methods() []struct {
+// gatewayMethods are all seven gateway methods (AC-17): the five of
+// GitHubGateway and the two of RepositoryGateway. TestGatewayMethodListIsComplete
+// fails when the client gains a method that is not listed here.
+func gatewayMethods() []struct {
 	name string
 	call func(*Client) error
 } {
@@ -110,6 +116,42 @@ func slice1Methods() []struct {
 		{"RefreshToken", func(c *Client) error { _, err := c.RefreshToken(ctx, tok); return err }},
 		{"GetUser", func(c *Client) error { _, err := c.GetUser(ctx, tok); return err }},
 		{"ListOwnedRepositories", func(c *Client) error { _, err := c.ListOwnedRepositories(ctx, tok, ""); return err }},
+		{"GetRepository", func(c *Client) error { _, err := c.GetRepository(ctx, tok, "octo-user", "alpha"); return err }},
+		{"SetVisibility", func(c *Client) error {
+			_, err := c.SetVisibility(ctx, tok, "octo-user", "alpha", "public")
+			return err
+		}},
+	}
+}
+
+// TestGatewayMethodListIsComplete is the guard of carry-forward C1: the list
+// above must name every exported method of the client, which must be exactly
+// the methods of the two gateway interfaces. A method added to either
+// interface or to the client without a line in the list fails here.
+func TestGatewayMethodListIsComplete(t *testing.T) {
+	listed := map[string]bool{}
+	for _, m := range gatewayMethods() {
+		if listed[m.name] {
+			t.Errorf("method %s listed twice", m.name)
+		}
+		listed[m.name] = true
+	}
+	iface := map[string]bool{}
+	for _, it := range []reflect.Type{
+		reflect.TypeOf((*ports.GitHubGateway)(nil)).Elem(),
+		reflect.TypeOf((*ports.RepositoryGateway)(nil)).Elem(),
+	} {
+		for i := 0; i < it.NumMethod(); i++ {
+			iface[it.Method(i).Name] = true
+		}
+	}
+	client := map[string]bool{}
+	ct := reflect.TypeOf(&Client{})
+	for i := 0; i < ct.NumMethod(); i++ {
+		client[ct.Method(i).Name] = true
+	}
+	if len(listed) != 7 || !maps.Equal(listed, iface) || !maps.Equal(listed, client) {
+		t.Fatalf("listed %v\ninterfaces %v\nclient %v\nwant the same seven names", listed, iface, client)
 	}
 }
 
@@ -130,7 +172,7 @@ func TestTransportNegativeControlDefaultNegotiatesH2(t *testing.T) { // QA-P4-10
 }
 
 func TestTransportIsHTTP1Only(t *testing.T) { // AC-17
-	for _, m := range slice1Methods() {
+	for _, m := range gatewayMethods() {
 		t.Run(m.name, func(t *testing.T) {
 			s := newH2Stub(t)
 			_ = m.call(s.productionClient(t)) // the response content is irrelevant here
@@ -151,7 +193,7 @@ func TestTransportIsHTTP1Only(t *testing.T) { // AC-17
 }
 
 func TestTransportDroppedConnectionSendsExactlyOneRequest(t *testing.T) { // AC-17
-	for _, m := range slice1Methods() {
+	for _, m := range gatewayMethods() {
 		t.Run(m.name, func(t *testing.T) {
 			s := newH2Stub(t)
 			s.drop.Store(true)
@@ -168,7 +210,7 @@ func TestTransportDroppedConnectionSendsExactlyOneRequest(t *testing.T) { // AC-
 }
 
 func TestTransportDoesNotReuseConnections(t *testing.T) { // AC-17
-	for _, m := range slice1Methods() {
+	for _, m := range gatewayMethods() {
 		t.Run(m.name, func(t *testing.T) {
 			s := newH2Stub(t)
 			c := s.productionClient(t)
