@@ -19,6 +19,12 @@ import (
 	"github.com/LorenaMuralha23/repops/internal/testfakes"
 )
 
+// dotI is the capital I with a dot above (U+0130). strings.ToLower turns it
+// into "i", so "PUBLIC" and "PRIVATE" spelled with it would pass a Unicode
+// case-insensitive comparison; spec S-7 is ASCII only (QA-U3-1). Built from the
+// code point so the source holds no such character.
+var dotI = string(rune(0x130))
+
 func TestKindIsTheVisibilityChangeToTheTarget(t *testing.T) {
 	for _, target := range []plan.Visibility{plan.Public, plan.Private} {
 		if got := visibility.New(&testfakes.Repository{}, target).Kind(); got != plan.ChangeVisibility(target) {
@@ -166,6 +172,8 @@ func TestChangeAcceptsOnlyAProvenSuccess(t *testing.T) { // S-8, SI-5, AC-16
 		{"upper target but private contradicts", plan.Public, change(200, 7, "PUBLIC", ports.FlagTrue), false},
 		{"private target but private contradicts", plan.Private, change(200, 7, "private", ports.FlagFalse), false},
 		{"private target, old visibility", plan.Private, change(200, 7, "public", ports.FlagFalse), false},
+		{"target spelled with a dotted capital I", plan.Public, change(200, 7, "PUBL"+dotI+"C", ports.FlagFalse), false},
+		{"private target spelled with a dotted capital I", plan.Private, change(200, 7, "PR"+dotI+"VATE", ports.FlagTrue), false},
 		{"unreadable body (zero state)", plan.Public, ports.VisibilityChange{Status: 200}, false},
 	}
 	for _, c := range cases {
@@ -205,6 +213,8 @@ func TestCheckStateIsEvidenceByIdentifierAndVisibility(t *testing.T) { // S-8
 		{"empty value", plan.Public, st(7, "", ports.FlagFalse), exec.StateResult{EvidenceID: 7}},
 		{"contradiction (target)", plan.Public, st(7, "public", ports.FlagTrue), exec.StateResult{EvidenceID: 7}},
 		{"contradiction (other)", plan.Public, st(7, "private", ports.FlagFalse), exec.StateResult{EvidenceID: 7}},
+		{"target spelled with a dotted capital I", plan.Public, st(7, "PUBL"+dotI+"C", ports.FlagFalse), exec.StateResult{EvidenceID: 7}},
+		{"other value spelled with a dotted capital I", plan.Public, st(7, "PR"+dotI+"VATE", ports.FlagTrue), exec.StateResult{EvidenceID: 7}},
 		{"no visibility, private says public", plan.Public, st(7, "", ports.FlagFalse), exec.StateResult{EvidenceID: 7}},
 		{"zero state", plan.Public, ports.RepoState{}, exec.StateResult{}},
 	}
@@ -222,8 +232,41 @@ func TestCheckStateIsEvidenceByIdentifierAndVisibility(t *testing.T) { // S-8
 	}
 }
 
-// The package starts no goroutine (ADR-0002 item 6) and imports no adapter, no
-// CLI and no test code (ADR-0002 item 1).
+// importAllowed is the allow-list of ADR-0002 item 1 as amended for this package
+// (QA-U3-5): the four repository packages the package is built on, and the
+// standard library without the operating system and the network. Anything else,
+// a third-party module or another package of this repository, is refused.
+func importAllowed(path string) bool {
+	const module = "github.com/LorenaMuralha23/repops/internal/core/"
+	switch path {
+	case module + "exec", module + "plan", module + "ports", module + "model":
+		return true
+	}
+	first, _, _ := strings.Cut(path, "/")
+	if strings.Contains(first, ".") { // a module path, not the standard library
+		return false
+	}
+	return path != "os" && !strings.HasPrefix(path, "os/") && !strings.HasPrefix(path, "net")
+}
+
+func TestImportAllowListRefusesWhatItShould(t *testing.T) {
+	const module = "github.com/LorenaMuralha23/repops/"
+	for path, want := range map[string]bool{
+		module + "internal/core/exec": true, module + "internal/core/plan": true, module + "internal/core/ports": true,
+		module + "internal/core/model": true, "context": true, "strings": true, "time": true,
+		module + "internal/core/auth": false, module + "internal/core/status": false, module + "internal/core/text": false,
+		module + "internal/core/listing": false, module + "internal/cli": false, module + "internal/adapters/github": false,
+		module + "internal/testfakes": false, "charm.land/bubbletea/v2": false, "golang.org/x/sys": false,
+		"os": false, "os/exec": false, "net": false, "net/http": false,
+	} {
+		if got := importAllowed(path); got != want {
+			t.Errorf("importAllowed(%q) = %v, want %v", path, got, want)
+		}
+	}
+}
+
+// The package starts no goroutine and no timer callback (ADR-0002 item 6) and
+// imports only what importAllowed lists (ADR-0002 item 1).
 func TestPackageHasNoGoroutinesAndNoForbiddenImports(t *testing.T) {
 	entries, err := os.ReadDir(".")
 	if err != nil {
@@ -240,10 +283,8 @@ func TestPackageHasNoGoroutinesAndNoForbiddenImports(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, imp := range parsed.Imports {
-			path := strings.Trim(imp.Path.Value, `"`)
-			if strings.Contains(path, "/adapters/") || strings.Contains(path, "/cli") || strings.Contains(path, "testfakes") ||
-				strings.HasPrefix(path, "net/") || path == "os" {
-				t.Errorf("%s imports %s", f.Name(), path)
+			if path := strings.Trim(imp.Path.Value, `"`); !importAllowed(path) {
+				t.Errorf("%s imports %s, which is not on the allow-list", f.Name(), path)
 			}
 		}
 		full, err := parser.ParseFile(token.NewFileSet(), f.Name(), nil, 0)
@@ -251,8 +292,13 @@ func TestPackageHasNoGoroutinesAndNoForbiddenImports(t *testing.T) {
 			t.Fatal(err)
 		}
 		ast.Inspect(full, func(n ast.Node) bool {
-			if _, ok := n.(*ast.GoStmt); ok {
+			switch n := n.(type) {
+			case *ast.GoStmt:
 				t.Errorf("%s starts a goroutine", f.Name())
+			case *ast.SelectorExpr:
+				if n.Sel.Name == "AfterFunc" {
+					t.Errorf("%s uses AfterFunc, which runs a callback on its own goroutine", f.Name())
+				}
 			}
 			return true
 		})
@@ -276,6 +322,12 @@ func TestReadBlanksOnlyAnInvalidVisibility(t *testing.T) {
 		{"valid, upper case is kept as read", func() ports.RepoState { s := good; s.Visibility = "PRIVATE"; return s }(), "PRIVATE"},
 		{"internal", func() ports.RepoState { s := good; s.Visibility = "internal"; return s }(), ""},
 		{"disagreeing private", func() ports.RepoState { s := good; s.Private = ports.FlagFalse; return s }(), ""},
+		{"dotted capital I (private)", func() ports.RepoState { s := good; s.Visibility = "PR" + dotI + "VATE"; return s }(), ""},
+		{"dotted capital I (public)", func() ports.RepoState {
+			s := good
+			s.Visibility, s.Private = "PUBL"+dotI+"C", ports.FlagFalse
+			return s
+		}(), ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

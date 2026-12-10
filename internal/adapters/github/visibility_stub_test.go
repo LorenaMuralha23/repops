@@ -228,7 +228,7 @@ func assertPatches(t *testing.T, s *vStub, target string) {
 
 // A batch of three on the stub, repository 2 under test: repositories 1 and 3
 // succeed through the real adapter, so the 1 s spacing counts.
-func threeOnStub(t *testing.T, s *vStub, c *Client, target plan.Visibility, op exec.Operation) exec.Report {
+func threeOnStub(t *testing.T, c *Client, target plan.Visibility, op exec.Operation) exec.Report {
 	t.Helper()
 	vis := "PRIVATE"
 	if target == plan.Private {
@@ -247,6 +247,21 @@ func scriptNeighbours(s *vStub) {
 		s.on("PATCH", repoPath(id), answer(200, wire(id, "public")))
 	}
 }
+
+// stubTimeout is the client timeout of a stub case (QA-U3-3): the cases that
+// wait for a timeout need a short one; every other case gets a long one, so a
+// slow TLS handshake on a loaded machine cannot turn a success into "unknown".
+func stubTimeout(caseName string) time.Duration {
+	if strings.Contains(caseName, "timeout") {
+		return time.Second
+	}
+	return 5 * time.Second
+}
+
+// dotI is the capital I with a dot above (U+0130): Unicode lower-casing turns it
+// into "i", so "PUBLIC" spelled with it would equal "public" under
+// strings.ToLower. S-7 compares ASCII only (QA-U3-1). Built from the code point.
+var dotI = string(rune(0x130))
 
 // block holds a request until the client gives up or the test ends.
 func block(release <-chan struct{}) respond {
@@ -282,13 +297,13 @@ func TestVisibilityChangeCasesOnTheStub(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			s := newVStub(t)
-			cl := s.client(t, time.Second)
+			cl := s.client(t, stubTimeout(c.name))
 			scriptNeighbours(s)
 			s.on("PATCH", repoPath(2), c.patch)
 			if c.check != nil {
 				s.on("GET", repoPath(2), c.check)
 			}
-			report := threeOnStub(t, s, cl, plan.Public, visibility.New(cl, plan.Public))
+			report := threeOnStub(t, cl, plan.Public, visibility.New(cl, plan.Public))
 			vCheck(t, report.Entries[0], vSucceeded)
 			vCheck(t, report.Entries[1], c.want)
 			vCheck(t, report.Entries[2], vSucceeded)
@@ -334,11 +349,11 @@ func TestVisibilityStateCheckResultsOnTheStub(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			s := newVStub(t)
-			cl := s.client(t, time.Second)
+			cl := s.client(t, stubTimeout(c.name))
 			scriptNeighbours(s)
 			s.on("PATCH", repoPath(2), answer(200, wire(99, "public"))) // proves nothing: another id
 			s.on("GET", repoPath(2), c.check)
-			report := threeOnStub(t, s, cl, plan.Public, visibility.New(cl, plan.Public))
+			report := threeOnStub(t, cl, plan.Public, visibility.New(cl, plan.Public))
 			vCheck(t, report.Entries[0], vSucceeded)
 			vCheck(t, report.Entries[1], unknown)
 			vCheck(t, report.Entries[2], vSucceeded)
@@ -373,7 +388,7 @@ func TestVisibilityStateCheckStopsOnTheStub(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			s := newVStub(t)
-			cl := s.client(t, time.Second)
+			cl := s.client(t, stubTimeout(c.name))
 			s.on("GET", repoPath(1), answer(200, wire(1, "private")))
 			s.on("PATCH", repoPath(1), answer(500, `{"message":"boom"}`))
 			s.on("GET", repoPath(1), c.check)
@@ -581,6 +596,9 @@ func TestVisibilityRevalidationRuleOnTheStub(t *testing.T) {
 		{"INTERNAL", plan.Public, body("INTERNAL", "true"), false},
 		{"private, private false", plan.Public, body("private", "false"), false},
 		{"public, private true", plan.Private, body("public", "true"), false},
+		// QA-U3-1: capital dotted I folds to "i" under strings.ToLower; S-7 is ASCII only.
+		{"PUBLIC with a dotted capital I", plan.Private, body("PUBL"+dotI+"C", "false"), false},
+		{"PRIVATE with a dotted capital I", plan.Public, body("PR"+dotI+"VATE", "true"), false},
 		{"PRIVATE", plan.Public, body("PRIVATE", "true"), true},
 		{"Private, no private field", plan.Public, body("Private", ""), true},
 		{"PUBLIC", plan.Private, body("PUBLIC", "false"), true},
@@ -647,7 +665,7 @@ func TestVisibilityRefusedChangesOnTheStub(t *testing.T) {
 			if c.user != nil {
 				s.on("GET", "/user", c.user)
 			}
-			report := threeOnStub(t, s, cl, plan.Public, visibility.New(cl, plan.Public))
+			report := threeOnStub(t, cl, plan.Public, visibility.New(cl, plan.Public))
 			vCheck(t, report.Entries[0], vSucceeded)
 			vCheck(t, report.Entries[1], c.want)
 			vCheck(t, report.Entries[2], vSucceeded)
@@ -658,6 +676,63 @@ func TestVisibilityRefusedChangesOnTheStub(t *testing.T) {
 				t.Errorf("%d probes, want %d", n, c.probes)
 			}
 			assertPatches(t, s, "public")
+		})
+	}
+}
+
+// AC-20.5 and AC-16 (stub, QA-U3-4): a stop response to the change request
+// itself, through the real adapter's mapping of the status and the headers: the
+// repository is failed with the stop cause, the next one is not executed, one
+// change request was sent, and a 403 that is not SSO is followed by one probe.
+func TestVisibilityChangeStopsOnTheStub(t *testing.T) {
+	cases := []struct {
+		name   string
+		patch  respond
+		probe  respond
+		stop   exec.Reason
+		probes int
+	}{
+		{"401", answer(401, `{"message":"Bad credentials"}`), nil, exec.ReasonCredentialRejected, 0},
+		{"429 with Retry-After", answer(429, `{"message":"slow down"}`, "Retry-After", "60"), nil, exec.ReasonRateLimit, 0},
+		{"403 secondary rate limit", answer(403, `{"message":"You have exceeded a secondary rate limit."}`, "Retry-After", "30"), nil,
+			exec.ReasonRateLimit, 0},
+		{"403 primary rate limit", answer(403, `{"message":"API rate limit exceeded"}`, "X-RateLimit-Remaining", "0",
+			"X-RateLimit-Reset", "4102444800"), nil, exec.ReasonRateLimit, 0},
+		{"403 SSO", answer(403, `{"message":"SSO"}`, "X-GitHub-SSO", "required; url=https://example.invalid/sso"), nil,
+			exec.ReasonAccessRestricted, 0},
+		{"403 then a global probe", answer(403, `{"message":"no"}`), answer(401, `{"message":"Bad credentials"}`),
+			exec.ReasonCredentialRejected, 1},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			s := newVStub(t)
+			cl := s.client(t, stubTimeout(c.name))
+			s.on("GET", repoPath(1), answer(200, wire(1, "private")))
+			s.on("PATCH", repoPath(1), c.patch)
+			if c.probe != nil {
+				s.on("GET", "/user", c.probe)
+			}
+			report := execute(t, context.Background(), visibility.New(cl, plan.Public), cl, plan.Public,
+				vSnap(1, "PRIVATE"), vSnap(2, "PRIVATE"))
+			if e := report.Entries[0]; e.Outcome != status.Failed || e.Reason != c.stop {
+				t.Errorf("repository 1: %v %q, want failed %q", e.Outcome, e.Reason, c.stop)
+			}
+			if e := report.Entries[1]; e.Outcome != status.NotExecuted || e.Reason != c.stop {
+				t.Errorf("repository 2: %v %q, want not executed %q", e.Outcome, e.Reason, c.stop)
+			}
+			if report.Stop.Reason != c.stop {
+				t.Errorf("stop %q, want %q", report.Stop.Reason, c.stop)
+			}
+			if n := s.count("PATCH", repoPath(1)); n != 1 {
+				t.Errorf("%d change requests, want 1 (never re-sent)", n)
+			}
+			if s.count("GET", repoPath(1)) != 1 || s.count("GET", repoPath(2)) != 0 || s.count("PATCH", repoPath(2)) != 0 {
+				t.Errorf("requests = %v, want nothing for repository 2 and no state check", s.log())
+			}
+			if n := s.count("GET", "/user"); n != c.probes {
+				t.Errorf("%d probes, want %d", n, c.probes)
+			}
 		})
 	}
 }

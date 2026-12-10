@@ -175,7 +175,7 @@ func TestAdapterChecksSegmentsOnItsOwn(t *testing.T) { // AC-19
 	}
 }
 
-// TestBlockedPatchIsNotSent covers the plan's errBlocked row: when the
+// TestBlockedRequestsMapPerMethod covers the plan's errBlocked row: when the
 // allowlist itself blocks the PATCH (here the API base was pointed at another
 // host), the error is a NotSent NetworkError, not UnexpectedError{Status 0}.
 func TestBlockedRequestsMapPerMethod(t *testing.T) { // QA-P4-11, AC-18, AC-19
