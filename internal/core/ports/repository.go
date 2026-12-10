@@ -1,6 +1,47 @@
 package ports
 
-import "strconv"
+import (
+	"context"
+	"strconv"
+)
+
+// RepositoryGateway is the single-repository half of the GitHub port (UC-04
+// plan §4.2, ADR-0002 item 2 as amended): one GitHub port, two interfaces, one
+// adapter. It is separate from GitHubGateway so the guard, listing, permission
+// and probe code never see a write method (interface segregation).
+//
+// Like GitHubGateway, every method sends at most one request and never retries
+// or follows a redirect. If ctx is already done, or is cancelled while the
+// request is in flight, the method returns ctx.Err() unwrapped.
+//
+// Errors besides ctx.Err(): ErrRejected (401), *RateLimitError,
+// *ForbiddenError (any other 403, with GitHub's message in Detail),
+// *UnexpectedError (redirects, 404, 422, other 4xx, 5xx, a body over the cap, a
+// malformed GET body) and *NetworkError. None carries a secret, a request URL,
+// a header or a raw response body.
+type RepositoryGateway interface {
+	// GetRepository reads one repository with GET /repos/{owner}/{name}. A value
+	// the response did not carry stays zero in the RepoState. An owner or name
+	// that is not a single path segment is *UnexpectedError with Status 0 and no
+	// request.
+	GetRepository(ctx context.Context, access Secret, owner, name string) (RepoState, error)
+	// SetVisibility sends PATCH /repos/{owner}/{name} with the body
+	// {"visibility":"public"} or {"visibility":"private"} and nothing else;
+	// any other visibility, and any owner or name that is not a single path
+	// segment, is *NetworkError{NotSent: true} before any request. A 2xx is
+	// returned as VisibilityChange with a nil error, whatever its body; the
+	// caller decides whether it proves the change.
+	SetVisibility(ctx context.Context, access Secret, owner, name, visibility string) (VisibilityChange, error)
+}
+
+// VisibilityChange is a 2xx answer to the visibility PATCH.
+type VisibilityChange struct {
+	// Status is the HTTP status, 200..299.
+	Status int
+	// State is what the body carried; the zero RepoState when the body was
+	// empty or unreadable.
+	State RepoState
+}
 
 // RepoState is one repository as a read observed it, to be compared with the
 // confirmed snapshot (BR-17, UC-06 §4.4). Every string is GitHub's raw text:
@@ -16,6 +57,7 @@ type RepoState struct {
 	Visibility string // GitHub's value, e.g. "public", "private"
 	IsFork     Flag
 	IsArchived Flag
+	Private    Flag // the "private" field; absent unless a response carried it
 }
 
 // Flag is a boolean that can be absent. The zero value is FlagAbsent.

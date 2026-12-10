@@ -1,10 +1,12 @@
 // Package github is the GitHub adapter (ADR-0005): a plain net/http client,
 // no SDK. It implements ports.GitHubGateway: the UC-01 authentication subset
 // (ADR-0003: device flow, token refresh, GET /user) and the UC-02 GraphQL
-// listing of owned repositories.
+// listing of owned repositories; and ports.RepositoryGateway: the UC-04 read
+// and visibility change of one repository.
 //
 // Safety properties (S-16, S-17, AC-29, AC-44; UC-02 S-15, AC-27):
-//   - only four endpoints can be reached (allowlistTransport);
+//   - only four exact endpoints and GET/PATCH /repos/{owner}/{repo} can be
+//     reached (allowlistTransport);
 //   - redirects are never followed, and the transport never re-sends a request
 //     (HTTP/1.1 only, no connection reuse; see newTransport);
 //   - secrets travel only in form bodies and the Authorization header, never
@@ -21,6 +23,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/LorenaMuralha23/repops/internal/core/ports"
@@ -39,6 +42,7 @@ const (
 	pathAccessToken = "/login/oauth/access_token"
 	pathUser        = "/user"
 	pathGraphQL     = "/graphql"
+	pathRepos       = "/repos/"
 
 	// verificationPrefix: the only accepted verification URLs (S-17).
 	verificationPrefix = "https://github.com/"
@@ -53,7 +57,9 @@ const (
 	apiVersion     = "2022-11-28"
 )
 
-// Client is the HTTP implementation of ports.GitHubGateway.
+// Client is the HTTP implementation of ports.GitHubGateway and
+// ports.RepositoryGateway: one GitHub port, two interfaces, one adapter
+// (ADR-0002 item 2).
 type Client struct {
 	http       *http.Client
 	authBase   string // set only by in-package tests
@@ -61,7 +67,10 @@ type Client struct {
 	listingCap int // maxListingBody; lowered only by in-package tests (QA-L20)
 }
 
-var _ ports.GitHubGateway = (*Client)(nil)
+var (
+	_ ports.GitHubGateway     = (*Client)(nil)
+	_ ports.RepositoryGateway = (*Client)(nil)
+)
 
 // New returns the production client for github.com.
 func New() *Client { return newClient(authBase, apiBase, requestTimeout) }
@@ -90,12 +99,51 @@ var errBlocked = errors.New("request blocked by the RepOps network allowlist")
 
 type endpoint struct{ method, scheme, host, path string }
 
+// repoPattern is the one allowed endpoint family that has a variable part:
+// GET and PATCH /repos/{owner}/{repo} on the API host (UC-04 plan §5). It is
+// kept apart from the exact entries so `allowed` stays at four.
+type repoPattern struct{ scheme, host string }
+
+// matches reports whether the method and URL are GET or PATCH on exactly
+// /repos/{owner}/{repo}, each segment a valid path segment.
+func (p repoPattern) matches(method string, u *url.URL) bool {
+	if (method != http.MethodGet && method != http.MethodPatch) || u.Scheme != p.scheme || u.Host != p.host {
+		return false
+	}
+	rest, ok := strings.CutPrefix(u.Path, pathRepos)
+	if !ok {
+		return false
+	}
+	owner, name, ok := strings.Cut(rest, "/")
+	return ok && validSegment(owner) && validSegment(name)
+}
+
+// validSegment: one path segment of ASCII letters, digits, '.', '-' and '_',
+// not empty, not "." and not ".." (spec §4.10). Anything else, including '/',
+// '%', '?', '#', a space or a control character, is refused.
+func validSegment(s string) bool {
+	if s == "" || s == "." || s == ".." {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '.', c == '-', c == '_':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 // allowlistTransport lets through exactly the three UC-01 endpoints and the
-// GraphQL endpoint (UC-02), with no query string, fragment or user info. Everything else fails before any
-// connection is made.
+// GraphQL endpoint (UC-02), plus GET and PATCH on /repos/{owner}/{repo}
+// (UC-04), with no query string, fragment or user info. Everything else fails
+// before any connection is made.
 type allowlistTransport struct {
 	base    http.RoundTripper
 	allowed []endpoint
+	repos   repoPattern
 }
 
 func newAllowlist(base http.RoundTripper, auth, api string) *allowlistTransport {
@@ -109,13 +157,14 @@ func newAllowlist(base http.RoundTripper, auth, api string) *allowlistTransport 
 		{http.MethodPost, a.Scheme, a.Host, pathAccessToken},
 		{http.MethodGet, p.Scheme, p.Host, pathUser},
 		{http.MethodPost, p.Scheme, p.Host, pathGraphQL},
-	}}
+	}, repos: repoPattern{p.Scheme, p.Host}}
 }
 
 func (t *allowlistTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	u := r.URL
 	ok := u.User == nil && u.RawQuery == "" && !u.ForceQuery && u.Fragment == "" && u.Opaque == "" &&
-		u.RawPath == "" && slices.Contains(t.allowed, endpoint{r.Method, u.Scheme, u.Host, u.Path})
+		u.RawPath == "" && (slices.Contains(t.allowed, endpoint{r.Method, u.Scheme, u.Host, u.Path}) ||
+		t.repos.matches(r.Method, u))
 	if !ok {
 		if r.Body != nil {
 			_ = r.Body.Close()
