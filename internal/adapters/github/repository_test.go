@@ -302,9 +302,13 @@ func TestRepositoryMethodsReturnTheContextError(t *testing.T) { // AC-28 (adapte
 			t.Cleanup(func() { close(release) })
 			ctx, cancel := context.WithCancel(context.Background())
 			go func() { <-arrived; cancel() }()
+			start := time.Now()
 			err := call(ctx, c)
 			if err != context.Canceled { //nolint:errorlint // the plan requires the error itself, unwrapped
 				t.Fatalf("error = %#v, want context.Canceled itself", err)
+			}
+			if d := time.Since(start); d > 2*time.Second { // QA-U2-1: promptly, not by way of the 5 s client timeout
+				t.Fatalf("the cancel took %v to end the request, want well under the client timeout", d)
 			}
 		})
 	}
@@ -314,8 +318,12 @@ func TestRepositoryMethodsReturnTheContextError(t *testing.T) { // AC-28 (adapte
 		t.Cleanup(func() { close(release) })
 		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 		defer cancel()
+		start := time.Now()
 		if err := calls["SetVisibility"](ctx, c); err != context.DeadlineExceeded { //nolint:errorlint
 			t.Fatalf("error = %#v, want context.DeadlineExceeded itself", err)
+		}
+		if d := time.Since(start); d > 2*time.Second { // QA-U2-1
+			t.Fatalf("the deadline took %v to end the request, want well under the client timeout", d)
 		}
 	})
 }
@@ -520,5 +528,83 @@ func TestRepositorySecretsNeverLeak(t *testing.T) { // AC-21 (adapter half), AC-
 				}
 			})
 		}
+	}
+}
+
+// stalledBody answers 200 with the start of a body that never completes, then
+// waits until the client goes away or the test ends.
+func stalledBody(flushed chan<- struct{}, release <-chan struct{}) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "500")
+		w.WriteHeader(200)
+		_, _ = w.Write([]byte(`{"id":1`))
+		w.(http.Flusher).Flush()
+		close(flushed)
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}
+}
+
+// QA-U2-2: a failure while the response body of the PATCH is being read, after
+// a connection was obtained and the headers arrived.
+func TestSetVisibilityBodyReadFailures(t *testing.T) {
+	patch := func(ctx context.Context, c *Client) error {
+		_, err := c.SetVisibility(ctx, tok, "o", "r", "public")
+		return err
+	}
+	t.Run("cancel is the context's own error", func(t *testing.T) {
+		flushed, release := make(chan struct{}), make(chan struct{})
+		_, c := newStub(t, stalledBody(flushed, release))
+		t.Cleanup(func() { close(release) })
+		ctx, cancel := context.WithCancel(context.Background())
+		go func() { <-flushed; cancel() }()
+		start := time.Now()
+		if err := patch(ctx, c); err != context.Canceled { //nolint:errorlint // never wrapped
+			t.Fatalf("error = %#v, want context.Canceled itself", err)
+		}
+		if d := time.Since(start); d > 2*time.Second {
+			t.Fatalf("took %v, want well under the client timeout", d)
+		}
+	})
+	t.Run("deadline is the context's own error", func(t *testing.T) {
+		flushed, release := make(chan struct{}), make(chan struct{})
+		_, c := newStub(t, stalledBody(flushed, release))
+		t.Cleanup(func() { close(release) })
+		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		defer cancel()
+		if err := patch(ctx, c); err != context.DeadlineExceeded { //nolint:errorlint // never wrapped
+			t.Fatalf("error = %#v, want context.DeadlineExceeded itself", err)
+		}
+	})
+	t.Run("a stall past the client timeout is a timeout that may have been sent", func(t *testing.T) {
+		flushed, release := make(chan struct{}), make(chan struct{})
+		_, c := newStub(t, stalledBody(flushed, release))
+		t.Cleanup(func() { close(release) })
+		c.http.Timeout = 300 * time.Millisecond
+		err := patch(context.Background(), c)
+		var ne *ports.NetworkError
+		if !errors.As(err, &ne) || !ne.Timeout || ne.NotSent || ne.Step != ports.StepVisibilityChange {
+			t.Fatalf("error = %#v, want a *NetworkError with Timeout true and NotSent false", err)
+		}
+	})
+}
+
+// QA-U2-3: only a 200 is a repository read.
+func TestGetRepositoryAnswersOtherThan200AreUnexpected(t *testing.T) {
+	for _, status := range []int{201, 202, 204, 299} {
+		t.Run(strconv.Itoa(status), func(t *testing.T) {
+			body := repoBody("public")
+			if status == 204 {
+				body = ""
+			}
+			_, c := newStub(t, fixed(status, body))
+			st, err := c.GetRepository(context.Background(), tok, "o", "r")
+			var u *ports.UnexpectedError
+			if !errors.As(err, &u) || u.Status != status || st != (ports.RepoState{}) {
+				t.Fatalf("state %+v, error %#v; want the zero state and an *UnexpectedError with status %d", st, err, status)
+			}
+		})
 	}
 }
