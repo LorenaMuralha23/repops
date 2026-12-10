@@ -3,6 +3,7 @@
 - **Status: Approved (D-054), 2026-12-08** — all suggestions S-1..S-17 approved and OQ-1..OQ-6 decided as option (a) (revision 3; QA findings QA-S6-01..QA-S6-23 addressed and approved by QA)
 - **Clarified by D-058 (2026-12-09):** the notice for an interrupt is shown only when the interrupt cut something short (§4.9, §4.12 item 1, S-13)
 - **Amended by D-056 (2026-12-08):** the "try again later" detail (§4.6, §4.11, AC-10), the path used by the restore commands (§4.12) and one known limitation (§10); see the [implementation plan](../architecture/plans/uc-06-implementation-plan.md) §12
+- **Amended by D-064 (2026-12-10):** the restore and re-publish command form (§4.12 item 4: `git --git-dir=<copy path> push ...`), and two next steps in §6 ("local copy failed": check an incomplete folder's content before removing it; "change not applied": for a deletion, keep the local copy until the deletion is verified on GitHub). Still Approved (D-054); implemented within #14
 - **Issue:** [#12](https://github.com/LorenaMuralha23/repops/issues/12)
 - **Date:** 2026-12-08
 - Structure, labels and AC levels: [docs/specs/README.md](README.md)
@@ -274,7 +275,7 @@ Any phrase listed in BR-10, BR-17 or ADR-0006 may therefore be followed by `": <
 1. [S-13] After a batch stop, interrupt or output failure, one notice saying what stopped the batch, with the retry-after value when known. (Clarified by D-058.) An interrupt or output failure that cut nothing short, for example one that arrived while the last repository finished with its real outcome, gets no notice; the exit status does not depend on this (§5).
 2. Entries grouped by outcome, in the order succeeded, skipped, failed, unknown, then not executed under a heading that says these were **not started** [AR FR-29: visibly separate from execution failures]. Empty groups are omitted; within a group, processing order. An entry shows the full name `owner/name` (never truncated; identifier not shown), reason, detail, retry after, and when applicable **local copy** (path of a verified copy) or **incomplete copy folder** (path).
 3. [S-13] The next step (§6), once for each distinct cause present.
-4. [AR FR-29, BR-08] When at least one verified copy exists: how to restore a working copy and how to re-publish it, once. The commands use the path of one verified copy (the first that can be quoted safely) and say that any copy path listed above can be used in its place. [S-12] The path is quoted so that the shell receives it unchanged, spaces and special characters included; when that cannot be guaranteed, a placeholder is shown instead. (Amended by D-056.)
+4. [AR FR-29, BR-08] When at least one verified copy exists: how to restore a working copy and how to re-publish it, once. The commands use the path of one verified copy (the first that can be quoted safely) and say that any copy path listed above can be used in its place. [S-12] The path is quoted so that the shell receives it unchanged, spaces and special characters included; when that cannot be guaranteed, a placeholder is shown instead. (Amended by D-056.) The commands are `git clone <copy path> <new folder>` to restore, and `git --git-dir=<copy path> push <new remote> --all` then `git --git-dir=<copy path> push <new remote> --tags` to re-publish, so that they also work when `safe.bareRepository` is `explicit` (amended by D-064).
 5. [AR FR-30] Totals: all five outcomes, including zeros, with `failed` and `unknown` (execution failures) shown apart from `not executed`. `not executed` is never counted as `failed`.
 
 [S-14] The report goes to standard output (short errors to standard error, as `repops list`); RepOps writes it to no file.
@@ -313,11 +314,11 @@ Any phrase listed in BR-10, BR-17 or ADR-0006 may therefore be followed by `": <
 | access restricted by GitHub | check the account and app authorization on GitHub |
 | changed since preview | run again to get a fresh list and preview |
 | revalidation could not be completed | check the detail, then run again |
-| local copy failed | fix the cause in the detail; remove an incomplete folder yourself (RepOps never reuses or deletes it); run again |
+| local copy failed | fix the cause in the detail; remove an incomplete folder yourself (RepOps never reuses or deletes it), checking its content before removing it (amended by D-064); run again |
 | remote authorization refused (HTTP 403), refused by GitHub | read GitHub's message and check the repository on GitHub |
 | network error | check the connection, then run again |
 | repository not found | check the repository on GitHub |
-| change not applied | check on GitHub before running again: the change may still be applied later |
+| change not applied | check on GitHub before running again: the change may still be applied later; for a deletion, keep the local copy until you have verified the deletion on GitHub (amended by D-064) |
 | interrupted, internal error, output failed | check the entries, then run again for what is left |
 | unknown entries | verify on GitHub before running again |
 

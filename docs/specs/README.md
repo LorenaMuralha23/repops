@@ -71,4 +71,5 @@ The header of each spec is authoritative for its status; update this index in th
 | [UC-02 List owned repositories](uc-02-list-owned-repositories.md) | #10 | D-047 |
 | [UC-03 Select repositories](uc-03-select-repositories.md) | #11 | D-051 |
 | [UC-04 Change visibility](uc-04-change-visibility.md) | #13 | D-060 |
+| [UC-05 Delete repositories](uc-05-delete-repositories.md) | #14 | D-064 |
 | [UC-06 Execution safety and report](uc-06-execution-safety-and-report.md) | #12 | D-054 |
