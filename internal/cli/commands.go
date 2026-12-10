@@ -90,9 +90,11 @@ the ones it will skip with the reason (already in the target, forks, archived),
 and warnings about the consequences. Nothing is changed until you confirm.
 
 To confirm making repositories public, type the number of repositories that
-will change. To confirm making them private, type y or yes. Any other answer,
-Ctrl+C or end of input cancels, and nothing is changed. If no selected
-repository can be changed, RepOps says so and asks nothing.
+will change. To confirm making them private, type y or yes. At this
+confirmation any other answer, Ctrl+C or end of input cancels, and nothing is
+changed. When asked public or private, a mistyped answer is asked again, and
+an empty answer, Ctrl+C or end of input cancels. If no selected repository can
+be changed, RepOps says so and asks nothing.
 
 After you confirm, RepOps changes the repositories one at a time, about one
 per second, checks each one again just before changing it, shows one line of

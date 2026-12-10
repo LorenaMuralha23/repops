@@ -2,7 +2,11 @@ package cli
 
 import (
 	"context"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io"
+	"os"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -448,6 +452,11 @@ func TestVisibilityZeroEligible(t *testing.T) { // AC-07, FR-39, BR-21
 			for _, s := range warnPublic {
 				mustNotContain(t, res.stdout, s)
 			}
+			// One discard before the target prompt and one more at this ending
+			// (plan §3.3 A-2, §6.4; QA-U5-1).
+			if res.discards != 2 {
+				t.Fatalf("%d input discards, want 2", res.discards)
+			}
 			// The only line read was the target: no prompt follows the preview.
 			if _, consumed, _ := r.in.stats(); consumed != len("public\n") {
 				t.Fatalf("%d bytes read, want only the target line", consumed)
@@ -767,5 +776,84 @@ func TestVisibilitySignalAtEveryStateBeforeTheConfirmationIsExit4(t *testing.T) 
 				}
 			}
 		})
+	}
+}
+
+// AC-13, plan §3.5 step 3 (QA-U5-2): a signal that arrives with the
+// confirmation answer and is visible only through ctx.Err(), while ctx.Done()
+// never closes, so ask returns the answered line, still cancels before
+// Confirm: exit 4, nothing started. Without the check after the answer the
+// batch would start.
+func TestVisibilitySignalSeenOnlyAfterTheAnswerCancels(t *testing.T) { // AC-13, OQ-1
+	pairs := []model.RepoSnapshot{vsnap(1, "a", "PRIVATE", false, false), vsnap(2, "b", "PRIVATE", false, false)}
+	ctx := newArmedCtx()
+	var lines atomic.Int32
+	r := startVisibility(t, visSetup{ctx: ctx, fake: true, snaps: pairs, batch: noBatch(t),
+		prep: func(r *visRun) {
+			r.in.onNewline = func() {
+				if lines.Add(1) == 2 { // the second line is the confirmation answer
+					ctx.arm()
+				}
+			}
+		}})
+	r.ask(promptTarget, 1, "public\n")
+	r.ask(confirmPublic2, 1, "2\n")
+	res := r.wait()
+	assertCancelled(t, r, res)
+	if lines.Load() != 2 {
+		t.Fatalf("%d lines read, want 2", lines.Load())
+	}
+}
+
+// QA-U5-4, QA-P3-15: every call of visibilityCommand and selectCommand in the
+// package's non-test files passes the zero test configuration, written as the
+// empty composite literal of its type, so the production command table can
+// never carry a test hook. The grep of the review becomes a test.
+func TestProductionCommandsPassTheZeroTestConfiguration(t *testing.T) {
+	want := map[string]string{"visibilityCommand": "visibilityTestConfig", "selectCommand": "viewTestConfig"}
+	seen := map[string]int{}
+	entries, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fset := token.NewFileSet()
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(fset, name, nil, 0)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok || len(call.Args) == 0 {
+				return true
+			}
+			fn, ok := call.Fun.(*ast.Ident)
+			if !ok {
+				return true
+			}
+			typ, ok := want[fn.Name]
+			if !ok {
+				return true
+			}
+			seen[fn.Name]++
+			lit, ok := call.Args[len(call.Args)-1].(*ast.CompositeLit)
+			if ok {
+				id, isIdent := lit.Type.(*ast.Ident)
+				ok = isIdent && id.Name == typ && len(lit.Elts) == 0
+			}
+			if !ok {
+				t.Errorf("%s: %s is not given %s{}", fset.Position(call.Pos()), fn.Name, typ)
+			}
+			return true
+		})
+	}
+	for fn := range want {
+		if seen[fn] == 0 {
+			t.Errorf("no call of %s in the non-test files", fn)
+		}
 	}
 }

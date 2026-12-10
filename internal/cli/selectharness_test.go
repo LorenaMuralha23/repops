@@ -64,7 +64,9 @@ const (
 // §7.2, QA-P3-11). Outside a running test os.Exit(0) is allowed, so exit 0
 // (continue, empty account) is reported as it is, and the testing framework
 // prints nothing after the view. Without the variables the tests run as
-// usual.
+// usual. It is the package's only TestMain: the UC-06 batch child and the
+// UC-04 visibility harness and child (visibilityharness_test.go) are gated
+// here too.
 func TestMain(m *testing.M) {
 	if os.Getenv(argvHelperEnv) == "1" {
 		os.Exit(runArgvHelper())
@@ -74,6 +76,12 @@ func TestMain(m *testing.M) {
 	}
 	if scenario, ok := os.LookupEnv(childEnv); ok {
 		os.Exit(runSelectChild(scenario, os.Getenv(childSentinelEnv)))
+	}
+	if scenario, ok := os.LookupEnv(visChildEnv); ok {
+		os.Exit(runVisibilityChild(scenario))
+	}
+	if os.Getenv(visHarnessEnv) == "1" {
+		os.Exit(runVisibilityHarness())
 	}
 	if os.Getenv(harnessEnv) == "1" {
 		os.Exit(runSelectHarness())
@@ -381,7 +389,7 @@ func (l *lockedBuffer) String() string {
 
 // selfCommand prepares this test binary as a child process: -test.run set
 // to run, working directory dir, the parent's environment without any
-// REPOPS_SELECT_ variable, plus env.
+// REPOPS_SELECT_ or REPOPS_VISIBILITY_ variable, plus env.
 func selfCommand(t *testing.T, run, dir string, env ...string) *exec.Cmd {
 	t.Helper()
 	exe, err := os.Executable()
@@ -391,7 +399,7 @@ func selfCommand(t *testing.T, run, dir string, env ...string) *exec.Cmd {
 	cmd := exec.Command(exe, "-test.run=^"+run+"$")
 	cmd.Dir = dir
 	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(strings.ToUpper(kv), "REPOPS_SELECT_") {
+		if up := strings.ToUpper(kv); !strings.HasPrefix(up, "REPOPS_SELECT_") && !strings.HasPrefix(up, "REPOPS_VISIBILITY_") {
 			cmd.Env = append(cmd.Env, kv)
 		}
 	}
