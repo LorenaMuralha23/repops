@@ -20,7 +20,7 @@ const (
 	inProgressText  = "Failed to update visibility. A previous visibility change is still in progress."
 )
 
-// inSecond runs f in a synctest bubble, so the 1 s spacing costs no real time.
+// inBubble runs f in a synctest bubble, so the 1 s spacing costs no real time.
 func inBubble(t *testing.T, f func(t *testing.T)) {
 	t.Helper()
 	synctest.Test(t, f)
@@ -94,6 +94,9 @@ func TestRevalidationEnforcesPublicOrPrivate(t *testing.T) {
 		{"padded", plan.Public, "private ", priv, false},
 		{"other letter", plan.Public, "privat\u00e9", priv, false},
 		{"other private word", plan.Private, "publ\u0131c", pub, false},
+		// QA-U3-1: Unicode lower-casing turns the dotted capital I into "i"; the rule is ASCII only.
+		{"PUBLIC with a dotted capital I", plan.Private, "PUBL" + dotI + "C", pub, false},
+		{"PRIVATE with a dotted capital I", plan.Public, "PR" + dotI + "VATE", priv, false},
 		{"private, private says public", plan.Public, "private", pub, false},
 		{"PRIVATE, private says public", plan.Public, "PRIVATE", pub, false},
 		{"public, private says private", plan.Private, "public", priv, false},
