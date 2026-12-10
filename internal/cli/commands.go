@@ -71,6 +71,42 @@ Needs a connection with the "repo" permission (run "repops login").
 		// The production table passes the zero test configuration: no
 		// runner test hook is set outside _test.go files (QA-P3-15).
 		selectCommand(deps, viewTestConfig{}),
+		visibilityCommand(deps, visibilityTestConfig{}),
+	}
+}
+
+// visibilityCommand is "repops visibility" (UC-04, D-1). Tests build it with
+// test hooks; defaultCommands always passes the zero configuration.
+func visibilityCommand(deps Deps, cfg visibilityTestConfig) command {
+	return command{
+		name:    "visibility",
+		summary: "Make selected repositories public or private",
+		help: `Change the visibility of repositories you own, to public or to private.
+
+RepOps reads the complete list from GitHub, as "repops list" does, and you
+choose repositories as in "repops select". Then RepOps asks whether to make
+them public or private and shows a preview: the repositories it will change,
+the ones it will skip with the reason (already in the target, forks, archived),
+and warnings about the consequences. Nothing is changed until you confirm.
+
+To confirm making repositories public, type the number of repositories that
+will change. To confirm making them private, type y or yes. Any other answer,
+Ctrl+C or end of input cancels, and nothing is changed. If no selected
+repository can be changed, RepOps says so and asks nothing.
+
+After you confirm, RepOps changes the repositories one at a time, about one
+per second, checks each one again just before changing it, shows one line of
+progress per repository, and ends with a report. Press Ctrl+C to stop: no new
+repository is started, and a change already sent is finished and reported.
+
+Making a repository public cannot be undone: forks, clones and caches made
+while it was public stay. Needs an interactive terminal (Windows Terminal,
+PowerShell, cmd or another terminal) and a connection with the "repo"
+permission (run "repops login"). It never asks for the permission to delete.
+`,
+		run: func(ctx context.Context, stdout, stderr io.Writer) int {
+			return runVisibility(ctx, deps, cfg, stdout, stderr)
+		},
 	}
 }
 

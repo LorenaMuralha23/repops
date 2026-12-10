@@ -573,7 +573,8 @@ func TestSelectNeedsATerminal(t *testing.T) {
 // says what it does, that it needs a terminal and changes nothing.
 func TestSelectHelp(t *testing.T) {
 	_, top, _ := runCLI(t, defaultCommands(testDeps()), "help")
-	mustContain(t, top, "select   Choose repositories interactively and print their names")
+	// The name column is as wide as the longest command name, "visibility" (UC-04 plan §3.1).
+	mustContain(t, top, "select     Choose repositories interactively and print their names")
 	_, help, _ := runCLI(t, defaultCommands(testDeps()), "help", "select")
 	mustContain(t, help, "Usage:\n  repops select\n", "Nothing is changed on GitHub", "interactive terminal",
 		`"repops list"`, "Ctrl+C", "Esc", `"repo" permission`)
