@@ -125,6 +125,8 @@ func TestAllowlistRefusesEverythingOutsideTheRepositoryPattern(t *testing.T) { /
 		{Scheme: "https", Host: "api.github.com", Path: "/repos/o/a/b", RawPath: "/repos/o/a%2Fb"},
 		{Scheme: "https", Host: "api.github.com", Path: "/repos/o/r", RawPath: "/repos/o/r"},
 		{Scheme: "https", Host: "api.github.com", Opaque: "/repos/o/r"},
+		{Scheme: "https", Host: "api.github.com", Path: "/repos/o/r", Opaque: "/repos/o/r"}, // QA-U2-4: a valid Path beside an Opaque
+		{Scheme: "https", Host: "api.github.com", Path: "/repos/o/r", Opaque: "//evil.example/x"},
 		{Scheme: "https", Host: "api.github.com", Path: "/repos/o/r", ForceQuery: true},
 		{Scheme: "https", Host: "api.github.com", Path: "/repos/o/" + "\u202e"},
 		{Scheme: "https", Host: "api.github.com", Path: "/repos/o/r", User: url.User("u")},

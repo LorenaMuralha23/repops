@@ -19,6 +19,12 @@ import (
 // *UnexpectedError (redirects, 404, 422, other 4xx, 5xx, a body over the cap, a
 // malformed GET body) and *NetworkError. None carries a secret, a request URL,
 // a header or a raw response body.
+//
+// The Detail of a *ForbiddenError is GitHub's message alone, on purpose: the
+// executor compares it exactly with the archived-repository message. The
+// Detail of a 4xx *UnexpectedError of SetVisibility is the message followed by
+// up to three errors[].message values, so the "still in progress" text is found
+// wherever GitHub puts it (UC-04 plan §4.2, QA-U2-5).
 type RepositoryGateway interface {
 	// GetRepository reads one repository with GET /repos/{owner}/{name}. A value
 	// the response did not carry stays zero in the RepoState. An owner or name

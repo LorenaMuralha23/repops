@@ -1,6 +1,6 @@
 # ADR-0002: Architecture Style: Lightweight Ports-and-Adapters, Single Module
 
-- **Status:** Accepted (D-022), 2026-12-05. Item 1 amended by D-041 (2026-12-06): package `internal/core/auth`; and by D-048 (2026-12-07): package `internal/core/listing`; and by D-056 (2026-12-08): `ConfirmedSet` is in `internal/core/plan`; and `Outcome` is in `internal/core/status` (D-057)
+- **Status:** Accepted (D-022), 2026-12-05. Item 1 amended by D-041 (2026-12-06): package `internal/core/auth`; and by D-048 (2026-12-07): package `internal/core/listing`; and by D-056 (2026-12-08): `ConfirmedSet` is in `internal/core/plan`; and `Outcome` is in `internal/core/status` (D-057); and by D-061 (2026-12-09): package `internal/core/visibility`, and the `RepositoryGateway` interface (item 2)
 - **Issue:** [#8](https://github.com/LorenaMuralha23/repops/issues/8)
 
 ## Context
@@ -22,6 +22,7 @@ Business rules must not depend on the CLI, and abstractions for features that do
    internal/core/text/    SafeText + sanitizer (NFR-08), reserved file names (FR-26)
    internal/core/auth/    connect, guard, permission check, delete upgrade, logout (UC-01; D-041)
    internal/core/listing/ owned-repository listing: pagination checks, owner check, README indicator, order (UC-02; D-048)
+   internal/core/visibility/ visibility change as an exec.Operation (UC-04; D-061)
    internal/core/ports/   GitHubGateway, LocalCopier, CredentialStore + typed errors
    internal/adapters/github/   HTTP adapter (ADR-0005)
    internal/adapters/gitcopy/  system git adapter (ADR-0006)
@@ -35,6 +36,8 @@ Business rules must not depend on the CLI, and abstractions for features that do
    *Amendment (D-056):* `ConfirmedSet` is in `internal/core/plan`, not in `internal/core/exec`, next to the confirmation that creates it, so that the typed answer (BR-04) is its only way in ([UC-06 plan](../plans/uc-06-implementation-plan.md) §3).
 
    *Amendment (D-057):* `Outcome` is in `internal/core/status`, not in `internal/core/exec`, as the approved plan places it, next to the exit-status classifier that reads it ([UC-06 plan](../plans/uc-06-implementation-plan.md) §2).
+
+   *Amendment (D-061):* `internal/core/visibility` holds the visibility change as an `exec.Operation` (read, change request, state check) on top of `ports.RepositoryGateway`. It imports `exec`, `plan`, `ports` and `model`, never an adapter or `cli`; `exec` does not import it. It stays out of `core/exec` so that package keeps owning every classification table while one operation's request knowledge lives apart ([UC-04 plan](../plans/uc-04-implementation-plan.md) §4.1, D-3, D-8).
 2. **Exactly three ports.** Each has a production adapter and a test fake that are both used today. `core` imports no adapter, no `cli` and no terminal library.
 
    *Amendment (D-061):* One GitHub port, two interfaces, one adapter: `GitHubGateway` (authentication and listing) and `RepositoryGateway` (single-repository read and visibility change), both implemented by `adapters/github.Client`; the port count is still three kinds of outside world (GitHub, local git, credential store). The split is interface segregation: the guard, listing, permission and probe code see no write method ([UC-04 plan](../plans/uc-04-implementation-plan.md) §4.2, D-2, D-8).

@@ -24,8 +24,11 @@ import (
 // most one request and never retries or follows a redirect.
 //
 // Errors are the typed errors of the ports package (UC-06 plan §4.3), and
-// ctx.Err() when the context ends the request. An *ports.UnexpectedError
-// carries GitHub's message alone in Detail.
+// ctx.Err() when the context ends the request. A *ports.ForbiddenError carries
+// GitHub's message alone in Detail (the archived recognition compares it
+// exactly). An *ports.UnexpectedError carries GitHub's message in Detail; for
+// the visibility change request's 4xx it is followed by up to three of the
+// errors[] messages.
 type Operation interface {
 	// Kind is the operation implemented, with its target or folder. It must
 	// equal the confirmed one.
