@@ -37,14 +37,22 @@ type selected struct {
 	Set     selection.Set
 }
 
-// selectRepositories is the selection step of "repops select" and, later,
-// of UC-04/UC-05 (spec §4.1, §4.9): terminal check (S-9) → guard and "repo"
-// check → complete listing, exactly as "repops list" (AC-24) → selection
-// view. ok is true only after continue with at least one selected; otherwise
-// every message is already printed and code is the exit status. cfg is the
-// runner's test-only configuration: zero in production (plan §6.3,
-// QA-P3-15).
+// selectRepositories is the selection step of "repops select": the permission
+// of a listing. Commands that change repositories call selectRepositoriesFor
+// with their own operation (UC-04 plan §3.2, P-2).
 func selectRepositories(ctx context.Context, deps Deps, cfg viewTestConfig, name string,
+	stdout, stderr io.Writer) (r selected, code int, ok bool) {
+	return selectRepositoriesFor(ctx, deps, cfg, name, auth.OpList, stdout, stderr)
+}
+
+// selectRepositoriesFor is the selection step of "repops select" and of
+// UC-04/UC-05 (spec §4.1, §4.9): terminal check (S-9) → guard and permission
+// check of op → complete listing, exactly as "repops list" (AC-24) →
+// selection view. ok is true only after continue with at least one selected;
+// otherwise every message is already printed and code is the exit status. cfg
+// is the runner's test-only configuration: zero in production (plan §6.3,
+// QA-P3-15).
+func selectRepositoriesFor(ctx context.Context, deps Deps, cfg viewTestConfig, name string, op auth.Operation,
 	stdout, stderr io.Writer) (r selected, code int, ok bool) {
 	// Before the guard: no credential read, no request (S-9).
 	if !deps.Terminal.interactive() {
@@ -55,7 +63,7 @@ func selectRepositories(ctx context.Context, deps Deps, cfg viewTestConfig, name
 	if err != nil {
 		return selected{}, ExitFailure, false
 	}
-	if _, ok := checkPermission(s, auth.OpList, name, stderr); !ok {
+	if _, ok := checkPermission(s, op, name, stderr); !ok {
 		return selected{}, ExitFailure, false
 	}
 	repos, err := listing.ListOwned(ctx, deps.Gateway, s)

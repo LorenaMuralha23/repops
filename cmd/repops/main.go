@@ -40,6 +40,9 @@ func run(ctx context.Context) int {
 
 // productionDeps is what the commands get. GOOS is the real system, which
 // selects the form of the restore commands in the batch report (UC-06 plan §7.1).
+// One GitHub client serves both interfaces of the GitHub port (ADR-0002 item 2,
+// UC-04 plan §4.2): Gateway and Repositories are the same value.
 func productionDeps(store ports.CredentialStore) cli.Deps {
-	return cli.Deps{Store: store, Gateway: github.New(), GOOS: runtime.GOOS, Terminal: cli.OSTerminal()}
+	c := github.New()
+	return cli.Deps{Store: store, Gateway: c, Repositories: c, GOOS: runtime.GOOS, Terminal: cli.OSTerminal()}
 }

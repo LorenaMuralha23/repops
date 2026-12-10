@@ -19,3 +19,17 @@ func TestProductionDepsPassTheRealSystem(t *testing.T) {
 		t.Error("the production adapters are not wired")
 	}
 }
+
+// UC-04 SI-1 (AC-20 wiring half, plan §15): the one line of cmd/repops that
+// joins the command to the adapter. Gateway and Repositories must be the same
+// non-nil client, so the visibility change and the guard's probes use one
+// transport and one allowlist. Two clients would still compile.
+func TestProductionDepsUseOneClientForBothGitHubInterfaces(t *testing.T) {
+	d := productionDeps(testfakes.NewStore())
+	if d.Gateway == nil || d.Repositories == nil {
+		t.Fatal("Gateway or Repositories is nil")
+	}
+	if any(d.Gateway) != any(d.Repositories) {
+		t.Fatalf("Gateway (%T) and Repositories (%T) are not the same client", d.Gateway, d.Repositories)
+	}
+}

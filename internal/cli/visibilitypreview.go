@@ -273,6 +273,12 @@ func previewChange(ctx context.Context, p *prompter, pv plan.Preview, secrets []
 	if _, err := io.WriteString(p.out, renderPreview(pv, secrets)); err != nil {
 		return plan.Confirmed{}, terminalFailed(p, stderr), false
 	}
+	// One rule for everything before an accepted confirmation (plan §8, QA-U4-5):
+	// a signal that arrived while the preview was written cancels with exit 4,
+	// also when nothing is eligible and there is no prompt to cancel.
+	if ctx.Err() != nil {
+		return plan.Confirmed{}, cancelled(p, stderr), false
+	}
 	if !pv.HasEligible() {
 		discard(p.t)
 		return plan.Confirmed{}, ExitSuccess, false

@@ -36,7 +36,11 @@ const crashMessage = "repops: internal error: RepOps stopped unexpectedly. " +
 type Deps struct {
 	Store   ports.CredentialStore
 	Gateway ports.GitHubGateway // used by login, list and select; logout never touches it (S-13)
-	GOOS    string              // selects OS-specific instructions (e.g. manual credential removal)
+	// Repositories is the single-repository half of the GitHub port, used by
+	// visibility (UC-04 plan §4.2). cmd/repops passes the same client as
+	// Gateway; nil is a programming error that visibility refuses with exit 1.
+	Repositories ports.RepositoryGateway
+	GOOS         string // selects OS-specific instructions (e.g. manual credential removal)
 	// Location is the local time zone for dates shown by list (UC-02 FR-06,
 	// P-4); nil means time.Local. Tests inject a fixed zone because Go on
 	// Windows ignores TZ.
@@ -146,10 +150,15 @@ func writeTopHelp(w io.Writer, cmds []command) {
 	var b strings.Builder
 	b.WriteString("RepOps manages your GitHub repositories from the command line.\n\n")
 	b.WriteString("Usage:\n  repops <command>\n\nCommands:\n")
+	// The name column is as wide as the longest command name (UC-04 plan §3.1).
+	width := len("help")
 	for _, c := range cmds {
-		fmt.Fprintf(&b, "  %-8s %s\n", c.name, c.summary)
+		width = max(width, len(c.name))
 	}
-	fmt.Fprintf(&b, "  %-8s %s\n", "help", "Show help for a command")
+	for _, c := range cmds {
+		fmt.Fprintf(&b, "  %-*s %s\n", width, c.name, c.summary)
+	}
+	fmt.Fprintf(&b, "  %-*s %s\n", width, "help", "Show help for a command")
 	b.WriteString("\nRun \"repops help <command>\" for details.\n")
 	io.WriteString(w, b.String())
 }
