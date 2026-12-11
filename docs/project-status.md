@@ -7,8 +7,8 @@
 | | |
 |---|---|
 | Phase | **MVP implementation** — UC-01 (#9), UC-02 (#10), UC-03 (#11), UC-06 (#12) and UC-04 (#13) delivered |
-| Current objective | #14 (UC-05 bulk delete with optional local copy): spec approved (D-064), implementation plan approved (D-065); next step zero (Windows git process spike), then slices 1..8; then the terminal menu (#42) |
-| Active Issue | #14 UC-05 (plan approved, D-065; step zero next) |
+| Current objective | #14 (UC-05 bulk delete with optional local copy): spec approved (D-064), implementation plan approved (D-065); step zero (Windows git process spike) done and validated, D-066 recorded; next slice 1 (needs the owner's go-ahead), then slices 2..8; then the terminal menu (#42) |
+| Active Issue | #14 UC-05 (step zero done; slice 1 next, awaiting the owner's go-ahead) |
 | Repository | https://github.com/LorenaMuralha23/repops |
 | Board | https://github.com/users/LorenaMuralha23/projects/14 |
 
@@ -22,7 +22,7 @@
 
 ## In progress
 
-- #14 UC-05: spec [uc-05-delete-repositories.md](specs/uc-05-delete-repositories.md) **Approved (D-064)**, clarified by D-065; implementation plan [uc-05](architecture/plans/uc-05-implementation-plan.md) **Approved (D-065)** after the [QA plan review](qa/plan-review-uc-05.md). Next: step zero, the Windows git process spike (`spikes/poc6-git-process/`, loopback only, no GitHub call; authorized by D-065 Q-3; QA validates its record before slice 4), then slices 1..8, each needing the owner's go-ahead to start; D-10 standing authorization for commit and PR after QA approves each slice (merges stay with the owner). The UC-06 changes approved by D-064 are implemented within #14's slices. Each live run (AC-33) still needs the exact operation list approved by the owner before it runs; the D-036 safeguard 2 stays a separate approval (D-037). No code yet.
+- #14 UC-05: spec [uc-05-delete-repositories.md](specs/uc-05-delete-repositories.md) **Approved (D-064)**, clarified by D-065 and D-066; implementation plan [uc-05](architecture/plans/uc-05-implementation-plan.md) **Approved (D-065)** after the [QA plan review](qa/plan-review-uc-05.md). Step zero (the Windows git process spike, `spikes/poc6-git-process/`) is done and validated by QA ([validation](qa/validation-uc-05-step0.md)); D-066 recorded the owner's decisions on it (Q-Z1 "Empty reply from server" as a network pattern, ADR-0006 7a amended; Q-Z2 manual tab-close step in slice 8; QA-Z5-3 restore-line limitation in the spec). Next: slice 1, then slices 2..8, each needing the owner's go-ahead to start; D-10 standing authorization for commit and PR after QA approves each slice (merges stay with the owner). The UC-06 changes approved by D-064 are implemented within #14's slices. Each live run (AC-33) still needs the exact operation list approved by the owner before it runs; the D-036 safeguard 2 stays a separate approval (D-037). No code yet.
 
 ## Pending decisions
 

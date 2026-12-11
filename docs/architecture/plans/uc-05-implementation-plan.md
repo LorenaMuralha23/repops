@@ -519,6 +519,8 @@ If Z-1 (any part) or Z-2 fails, D-4 returns to the owner before slice 4; nothing
 
 #### 10.0.1 Recorded result of step zero (DEV, 2026-12-10) [Evidence, observed; the proposals are Suggestions; QA validation pending]
 
+**Owner decisions after the QA validation ([validation-uc-05-step0.md](../../qa/validation-uc-05-step0.md)), D-066, 2026-12-10:** Q-Z1 approved: "Empty reply from server" is a **network** pattern of the classifier (§5.8; ADR-0006 item 7a amended by D-066), built in slice 4 with the git version recorded in its pattern test; Q-Z2 approved: the slice 8 manual procedure gets one owner-run step, closing a Windows Terminal tab during a real copy (UC-05 spec AC-35 step B5); QA-Z5-3: the restore line's ownership-check limitation is recorded in the UC-05 spec §10 (RepOps never sets `safe.directory`).
+
 **Program and evidence.** `spikes/poc6-git-process/` (own module, standard library plus `golang.org/x/sys` v0.47.0, the main module's version; see its README). The raw log of one complete run is `spikes/poc6-git-process/results/full-run-2026-12-10.txt`. Each scenario was also run on its own at least once while the spike was built, with the same results except where noted. The fixture candidates are in `spikes/poc6-git-process/fixtures/`. All traffic went to `127.0.0.1`:
 - a TLS `git http-backend` behind `net/http/cgi`, with a generated test CA (CA plus a leaf for `127.0.0.1`), and for Z-3 also `httptest`'s self-signed certificate;
 - no GitHub call, no keychain, no real repository of the owner.
