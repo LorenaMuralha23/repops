@@ -1,0 +1,433 @@
+== Environment ==
+go=go1.27.4 windows/amd64 windows=10.0 build 26300
+git --version: git version 2.54.0.windows.1
+git resolved by this process's PATH: .../mingw64/bin/git.exe; launcher .../Git/cmd/git.exe exists=true; mingw64 git exists=true
+this process in a job: false
+NoDefaultCurrentDirectoryInExePath set: true
+console window of this process: class=(none)
+
+== Z-1 / Z-1c: TerminateJobObject mid-clone (git blocked by the server inside upload-pack) ==
+-- entry point: mingw64\bin\git.exe
+   server: upload-pack POST arrived and is held (mid-clone)
+   process tree (direct child first):
+    pid=15316 ppid=13212 exe=git.exe image=.../mingw64/bin/git.exe inJob=true
+    pid=1064 ppid=15316 exe=git.exe image=.../libexec/git-core/git.exe inJob=true
+    pid=7396 ppid=15316 exe=conhost.exe image=.../Windows/System32/conhost.exe inJob=true
+    pid=11924 ppid=1064 exe=git-remote-https.exe image=.../libexec/git-core/git-remote-https.exe inJob=true
+   TerminateJobObject err=<nil>; cmd.Wait returned=true after 3.794ms (err=exit status 1); every tree member ended after 8.996ms; still alive=0
+   exit codes: git.exe=0x1 git.exe=0x1 conhost.exe=0x1 git-remote-https.exe=0x1; git stderr bytes=0
+-- entry point: cmd\git.exe launcher
+   server: upload-pack POST arrived and is held (mid-clone)
+   process tree (direct child first):
+    pid=5512 ppid=13212 exe=git.exe image=.../Git/cmd/git.exe inJob=true
+    pid=13316 ppid=5512 exe=conhost.exe image=.../Windows/System32/conhost.exe inJob=true
+    pid=24920 ppid=5512 exe=git.exe image=.../mingw64/bin/git.exe inJob=true
+    pid=17496 ppid=24920 exe=git.exe image=.../libexec/git-core/git.exe inJob=true
+    pid=21820 ppid=17496 exe=git-remote-https.exe image=.../libexec/git-core/git-remote-https.exe inJob=true
+   TerminateJobObject err=<nil>; cmd.Wait returned=true after 3.224ms (err=exit status 1); every tree member ended after 8.976ms; still alive=0
+   exit codes: git.exe=0x1 conhost.exe=0x1 git.exe=0x1 git.exe=0x1 git-remote-https.exe=0x1; git stderr bytes=0
+
+== Z-1 / Z-1d: kill-on-close when the parent is killed (helper parent killed by TerminateProcess) ==
+   helper: SELF_IN_ANY_JOB=false
+   helper: ASSIGN=ok (nested assignment succeeded when SELF_IN_ANY_JOB=true)
+   helper: JOB_HANDLE_INHERIT_FLAG=false err=<nil>
+   helper: MEMBER pid=9212 exe=git.exe image=.../Git/cmd/git.exe inHelperJob=true
+   helper: MEMBER pid=16748 exe=git.exe image=.../mingw64/bin/git.exe inHelperJob=true
+   helper: MEMBER pid=23012 exe=conhost.exe image=.../Windows/System32/conhost.exe inHelperJob=true
+   helper: MEMBER pid=22944 exe=git.exe image=.../libexec/git-core/git.exe inHelperJob=true
+   helper: MEMBER pid=21356 exe=git-remote-https.exe image=.../libexec/git-core/git-remote-https.exe inHelperJob=true
+   helper: READY
+   main: TerminateProcess(helper) err=<nil>; every git member ended after 11.491ms; still alive=0
+
+== Z-1d control: the same with an INHERITABLE job handle ==
+   helper: SELF_IN_ANY_JOB=false
+   helper: ASSIGN=ok (nested assignment succeeded when SELF_IN_ANY_JOB=true)
+   helper: JOB_HANDLE_INHERIT_FLAG=true err=<nil>
+   helper: MEMBER pid=25488 exe=git.exe image=.../Git/cmd/git.exe inHelperJob=true
+   helper: MEMBER pid=3828 exe=git.exe image=.../mingw64/bin/git.exe inHelperJob=true
+   helper: MEMBER pid=24612 exe=conhost.exe image=.../Windows/System32/conhost.exe inHelperJob=true
+   helper: MEMBER pid=15536 exe=git.exe image=.../libexec/git-core/git.exe inHelperJob=true
+   helper: MEMBER pid=10876 exe=git-remote-https.exe image=.../libexec/git-core/git-remote-https.exe inHelperJob=true
+   helper: READY
+   main: TerminateProcess(helper) err=<nil>; every git member ended after 10.894ms; still alive=0
+
+== Z-1b: nested job (the helper runs in an outer kill-on-close job without JOB_OBJECT_LIMIT_BREAKAWAY_OK) ==
+   helper: SELF_IN_ANY_JOB=true
+   helper: ASSIGN=ok (nested assignment succeeded when SELF_IN_ANY_JOB=true)
+   helper: JOB_HANDLE_INHERIT_FLAG=false err=<nil>
+   helper: MEMBER pid=18676 exe=git.exe image=.../Git/cmd/git.exe inHelperJob=true
+   helper: MEMBER pid=3212 exe=git.exe image=.../mingw64/bin/git.exe inHelperJob=true
+   helper: MEMBER pid=23676 exe=conhost.exe image=.../Windows/System32/conhost.exe inHelperJob=true
+   helper: MEMBER pid=14756 exe=git.exe image=.../libexec/git-core/git.exe inHelperJob=true
+   helper: MEMBER pid=19660 exe=git-remote-https.exe image=.../libexec/git-core/git-remote-https.exe inHelperJob=true
+   helper: TERMINATED err=<nil> waitReturned=true after=10.052ms waitErr=exit status 1 allEndedAfter=10.052ms stillAlive=0
+   helper: HELPER leak scan: 0 hits over 18 files and 1 texts (11 forms)
+   helper: DONE
+   helper: SELF_IN_ANY_JOB=true
+   helper: ASSIGN=ok (nested assignment succeeded when SELF_IN_ANY_JOB=true)
+   helper: JOB_HANDLE_INHERIT_FLAG=false err=<nil>
+   helper: MEMBER pid=19352 exe=git.exe image=.../Git/cmd/git.exe inHelperJob=true
+   helper: MEMBER pid=16132 exe=git.exe image=.../mingw64/bin/git.exe inHelperJob=true
+   helper: MEMBER pid=21008 exe=conhost.exe image=.../Windows/System32/conhost.exe inHelperJob=true
+   helper: MEMBER pid=14136 exe=git.exe image=.../libexec/git-core/git.exe inHelperJob=true
+   helper: MEMBER pid=688 exe=git-remote-https.exe image=.../libexec/git-core/git-remote-https.exe inHelperJob=true
+   helper: READY
+   main: pid=19352 exe=git.exe alive=true inOuterJob=true err=<nil>
+   main: pid=16132 exe=git.exe alive=true inOuterJob=true err=<nil>
+   main: pid=21008 exe=conhost.exe alive=true inOuterJob=true err=<nil>
+   main: pid=14136 exe=git.exe alive=true inOuterJob=true err=<nil>
+   main: pid=688 exe=git-remote-https.exe alive=true inOuterJob=true err=<nil>
+   main: TerminateProcess(helper) err=<nil>; every git member ended after 10.854ms; still alive=0
+
+== Z-1e: forced failure after Start (assignment, resume), and the leak control ==
+-- assignment fails (job handle closed first): startInJob err=assign failed (Identificador invÃ¡lido.); process terminated, Wait=exit status 1 (after 7.433ms)
+   process ended: exited=true exit code=1
+   server requests caused by this git: 0; dest entries: 0
+-- resume fails (no thread found): startInJob err=resume failed (no thread resumed); process terminated, Wait=exit status 1 (after 49.882ms)
+   process ended: exited=true exit code=1
+   server requests caused by this git: 0; dest entries: 0
+-- CONTROL: resume fails and the runner does NOT terminate: startInJob err=resume failed (no thread resumed); process left suspended (control) (after 52.315ms)
+   1 s later: direct child alive=true; tree size=1 (a suspended process stays behind)
+   cleanup: TerminateJobObject, exit code 1
+   server requests caused by this git: 0; dest entries: 0
+
+== Z-2: console events (child in its own new console; git started by the child) ==
+-- event=break git=nowindow
+   child: [+    4ms] host: console window class=PseudoConsoleWindow owner class=(none); self in any job=false; console processes before git=1
+   child: [+ 1219ms] git tree: pid=7444 exe=git.exe image=.../Git/cmd/git.exe inJob=true sharesThisConsole=false
+   child: [+ 1220ms] git tree: pid=5780 exe=git.exe image=.../mingw64/bin/git.exe inJob=true sharesThisConsole=false
+   child: [+ 1222ms] git tree: pid=11272 exe=conhost.exe image=.../Windows/System32/conhost.exe inJob=true sharesThisConsole=false
+   child: [+ 1224ms] git tree: pid=10036 exe=git.exe image=.../libexec/git-core/git.exe inJob=true sharesThisConsole=false
+   child: [+ 1225ms] git tree: pid=20696 exe=git-remote-https.exe image=.../libexec/git-core/git-remote-https.exe inJob=true sharesThisConsole=false
+   child: [+ 1228ms] visible top-level windows owned by the git tree: 0 []
+   child: [+ 1229ms] GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, 0) err=<nil>
+   child: [+ 1230ms] this process (RepOps role) got signal: interrupt
+   child: [+ 3232ms] 2 s later: pid=7444 exe=git.exe alive=true exit=0x103
+   child: [+ 3234ms] 2 s later: pid=5780 exe=git.exe alive=true exit=0x103
+   child: [+ 3235ms] 2 s later: pid=11272 exe=conhost.exe alive=true exit=0x103
+   child: [+ 3236ms] 2 s later: pid=10036 exe=git.exe alive=true exit=0x103
+   child: [+ 3238ms] 2 s later: pid=20696 exe=git-remote-https.exe alive=true exit=0x103
+   child: [+ 3242ms] git still running; this process ended it: TerminateJobObject err=<nil> Wait returned=true after 2.782ms
+   child: [+ 3244ms] git stderr: ""
+   child: [+ 3245ms] CHILD leak scan: 0 hits over 0 files and 1 texts (11 forms)
+-- event=ctrlc git=nowindow
+   child: [+    3ms] host: console window class=PseudoConsoleWindow owner class=(none); self in any job=false; console processes before git=1
+   child: [+ 1222ms] git tree: pid=9688 exe=git.exe image=.../Git/cmd/git.exe inJob=true sharesThisConsole=false
+   child: [+ 1224ms] git tree: pid=6664 exe=conhost.exe image=.../Windows/System32/conhost.exe inJob=true sharesThisConsole=false
+   child: [+ 1226ms] git tree: pid=23492 exe=git.exe image=.../mingw64/bin/git.exe inJob=true sharesThisConsole=false
+   child: [+ 1228ms] git tree: pid=6036 exe=git.exe image=.../libexec/git-core/git.exe inJob=true sharesThisConsole=false
+   child: [+ 1230ms] git tree: pid=24736 exe=git-remote-https.exe image=.../libexec/git-core/git-remote-https.exe inJob=true sharesThisConsole=false
+   child: [+ 1231ms] visible top-level windows owned by the git tree: 0 []
+   child: [+ 1232ms] GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0) err=<nil>
+   child: [+ 1233ms] this process (RepOps role) got signal: interrupt
+   child: [+ 3235ms] 2 s later: pid=9688 exe=git.exe alive=true exit=0x103
+   child: [+ 3236ms] 2 s later: pid=6664 exe=conhost.exe alive=true exit=0x103
+   child: [+ 3237ms] 2 s later: pid=23492 exe=git.exe alive=true exit=0x103
+   child: [+ 3238ms] 2 s later: pid=6036 exe=git.exe alive=true exit=0x103
+   child: [+ 3239ms] 2 s later: pid=24736 exe=git-remote-https.exe alive=true exit=0x103
+   child: [+ 3243ms] git still running; this process ended it: TerminateJobObject err=<nil> Wait returned=true after 3.055ms
+   child: [+ 3244ms] git stderr: ""
+   child: [+ 3245ms] CHILD leak scan: 0 hits over 0 files and 1 texts (11 forms)
+-- event=key git=nowindow
+   child: [+    3ms] host: console window class=PseudoConsoleWindow owner class=(none); self in any job=false; console processes before git=1
+   child: [+ 1200ms] git tree: pid=9180 exe=git.exe image=.../Git/cmd/git.exe inJob=true sharesThisConsole=false
+   child: [+ 1202ms] git tree: pid=9440 exe=git.exe image=.../mingw64/bin/git.exe inJob=true sharesThisConsole=false
+   child: [+ 1204ms] git tree: pid=15440 exe=conhost.exe image=.../Windows/System32/conhost.exe inJob=true sharesThisConsole=false
+   child: [+ 1206ms] git tree: pid=13268 exe=git.exe image=.../libexec/git-core/git.exe inJob=true sharesThisConsole=false
+   child: [+ 1207ms] git tree: pid=25140 exe=git-remote-https.exe image=.../libexec/git-core/git-remote-https.exe inJob=true sharesThisConsole=false
+   child: [+ 1210ms] visible top-level windows owned by the git tree: 0 []
+   child: [+ 1711ms] injected a Ctrl+C key event into CONIN$ (processed input) err=<nil>
+   child: [+ 4713ms] this process got NO signal within 3 s
+   child: [+ 6715ms] 2 s later: pid=9180 exe=git.exe alive=true exit=0x103
+   child: [+ 6716ms] 2 s later: pid=9440 exe=git.exe alive=true exit=0x103
+   child: [+ 6717ms] 2 s later: pid=15440 exe=conhost.exe alive=true exit=0x103
+   child: [+ 6719ms] 2 s later: pid=13268 exe=git.exe alive=true exit=0x103
+   child: [+ 6720ms] 2 s later: pid=25140 exe=git-remote-https.exe alive=true exit=0x103
+   child: [+ 6724ms] git still running; this process ended it: TerminateJobObject err=<nil> Wait returned=true after 3.668ms
+   child: [+ 6726ms] git stderr: ""
+   child: [+ 6727ms] CHILD leak scan: 0 hits over 0 files and 1 texts (11 forms)
+-- event=break git=inherit
+   child: [+    3ms] host: console window class=PseudoConsoleWindow owner class=(none); self in any job=false; console processes before git=1
+   child: [+ 1217ms] git tree: pid=23084 exe=git.exe image=.../Git/cmd/git.exe inJob=true sharesThisConsole=true
+   child: [+ 1219ms] git tree: pid=2128 exe=git.exe image=.../mingw64/bin/git.exe inJob=true sharesThisConsole=true
+   child: [+ 1220ms] git tree: pid=8552 exe=git.exe image=.../libexec/git-core/git.exe inJob=true sharesThisConsole=true
+   child: [+ 1222ms] git tree: pid=15884 exe=git-remote-https.exe image=.../libexec/git-core/git-remote-https.exe inJob=true sharesThisConsole=true
+   child: [+ 1224ms] visible top-level windows owned by the git tree: 0 []
+   child: [+ 1225ms] GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, 0) err=<nil>
+   child: [+ 1226ms] this process (RepOps role) got signal: interrupt
+   child: [+ 3227ms] 2 s later: pid=23084 exe=git.exe alive=false exit=0xC000013A
+   child: [+ 3228ms] 2 s later: pid=2128 exe=git.exe alive=false exit=0xC000013A
+   child: [+ 3229ms] 2 s later: pid=8552 exe=git.exe alive=false exit=0xC000013A
+   child: [+ 3230ms] 2 s later: pid=15884 exe=git-remote-https.exe alive=false exit=0xC000013A
+   child: [+ 3231ms] git ended by itself (not by this process): Wait err=exit status 0xc000013a exit=3221225786
+   child: [+ 3232ms] git stderr: ""
+   child: [+ 3233ms] CHILD leak scan: 0 hits over 0 files and 1 texts (11 forms)
+-- event=ctrlc git=inherit
+   child: [+    3ms] host: console window class=PseudoConsoleWindow owner class=(none); self in any job=false; console processes before git=1
+   child: [+ 1196ms] git tree: pid=3012 exe=git.exe image=.../Git/cmd/git.exe inJob=true sharesThisConsole=true
+   child: [+ 1198ms] git tree: pid=6868 exe=git.exe image=.../mingw64/bin/git.exe inJob=true sharesThisConsole=true
+   child: [+ 1200ms] git tree: pid=1192 exe=git.exe image=.../libexec/git-core/git.exe inJob=true sharesThisConsole=true
+   child: [+ 1202ms] git tree: pid=21696 exe=git-remote-https.exe image=.../libexec/git-core/git-remote-https.exe inJob=true sharesThisConsole=true
+   child: [+ 1204ms] visible top-level windows owned by the git tree: 0 []
+   child: [+ 1205ms] GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0) err=<nil>
+   child: [+ 1206ms] this process (RepOps role) got signal: interrupt
+   child: [+ 3208ms] 2 s later: pid=3012 exe=git.exe alive=false exit=0x80
+   child: [+ 3209ms] 2 s later: pid=6868 exe=git.exe alive=false exit=0x80
+   child: [+ 3210ms] 2 s later: pid=1192 exe=git.exe alive=false exit=0x82
+   child: [+ 3211ms] 2 s later: pid=21696 exe=git-remote-https.exe alive=false exit=0x82
+   child: [+ 3212ms] git ended by itself (not by this process): Wait err=exit status 128 exit=128
+   child: [+ 3213ms] git stderr: "fatal: expected flush after ref listing\n"
+   child: [+ 3214ms] CHILD leak scan: 0 hits over 0 files and 1 texts (11 forms)
+-- event=key git=inherit
+   child: [+    2ms] host: console window class=PseudoConsoleWindow owner class=(none); self in any job=false; console processes before git=1
+   child: [+ 1216ms] git tree: pid=19764 exe=git.exe image=.../Git/cmd/git.exe inJob=true sharesThisConsole=true
+   child: [+ 1218ms] git tree: pid=15900 exe=git.exe image=.../mingw64/bin/git.exe inJob=true sharesThisConsole=true
+   child: [+ 1219ms] git tree: pid=18100 exe=git.exe image=.../libexec/git-core/git.exe inJob=true sharesThisConsole=true
+   child: [+ 1221ms] git tree: pid=22796 exe=git-remote-https.exe image=.../libexec/git-core/git-remote-https.exe inJob=true sharesThisConsole=true
+   child: [+ 1224ms] visible top-level windows owned by the git tree: 0 []
+   child: [+ 1725ms] injected a Ctrl+C key event into CONIN$ (processed input) err=<nil>
+   child: [+ 4727ms] this process got NO signal within 3 s
+   child: [+ 6729ms] 2 s later: pid=19764 exe=git.exe alive=true exit=0x103
+   child: [+ 6730ms] 2 s later: pid=15900 exe=git.exe alive=true exit=0x103
+   child: [+ 6732ms] 2 s later: pid=18100 exe=git.exe alive=true exit=0x103
+   child: [+ 6733ms] 2 s later: pid=22796 exe=git-remote-https.exe alive=true exit=0x103
+   child: [+ 6737ms] git still running; this process ended it: TerminateJobObject err=<nil> Wait returned=true after 3.288ms
+   child: [+ 6738ms] git stderr: ""
+   child: [+ 6739ms] CHILD leak scan: 0 hits over 0 files and 1 texts (11 forms)
+
+== Z-2b: console close (CTRL_CLOSE_EVENT) ==
+-- launcher=newconsole close-act
+   child: [+    4ms] host: console window class=PseudoConsoleWindow owner class=(none); self in any job=false; console processes before git=1
+   child: [+ 1208ms] git tree: pid=9592 exe=git.exe image=.../Git/cmd/git.exe inJob=true sharesThisConsole=false
+   child: [+ 1223ms] git tree: pid=11384 exe=git.exe image=.../mingw64/bin/git.exe inJob=true sharesThisConsole=false
+   child: [+ 1225ms] git tree: pid=13260 exe=conhost.exe image=.../Windows/System32/conhost.exe inJob=true sharesThisConsole=false
+   child: [+ 1226ms] git tree: pid=13276 exe=git.exe image=.../libexec/git-core/git.exe inJob=true sharesThisConsole=false
+   child: [+ 1228ms] git tree: pid=3176 exe=git-remote-https.exe image=.../libexec/git-core/git-remote-https.exe inJob=true sharesThisConsole=false
+   child: [+ 1231ms] visible top-level windows owned by the git tree: 0 []
+   child: [+ 1232ms] READY self=9204 hwnd=3803238 pids=9592,11384,13260,13276,3176
+   child: [+46234ms] no signal within 45 s
+   main: PostMessage(WM_CLOSE) result=<nil>; the child (RepOps role) ended not within 15 s; git members (5): last ended 20.011s after the close; still alive=5
+-- launcher=newconsole close-passive
+   child: [+    3ms] host: console window class=PseudoConsoleWindow owner class=(none); self in any job=false; console processes before git=1
+   child: [+ 1199ms] git tree: pid=18424 exe=git.exe image=.../Git/cmd/git.exe inJob=true sharesThisConsole=false
+   child: [+ 1200ms] git tree: pid=14460 exe=conhost.exe image=.../Windows/System32/conhost.exe inJob=true sharesThisConsole=false
+   child: [+ 1203ms] git tree: pid=18280 exe=git.exe image=.../mingw64/bin/git.exe inJob=true sharesThisConsole=false
+   child: [+ 1206ms] git tree: pid=5948 exe=git.exe image=.../libexec/git-core/git.exe inJob=true sharesThisConsole=false
+   child: [+ 1207ms] git tree: pid=14492 exe=git-remote-https.exe image=.../libexec/git-core/git-remote-https.exe inJob=true sharesThisConsole=false
+   child: [+ 1209ms] visible top-level windows owned by the git tree: 0 []
+   child: [+ 1210ms] READY self=21968 hwnd=4065326 pids=18424,14460,18280,5948,14492
+   child: [+46212ms] no signal within 45 s
+   main: PostMessage(WM_CLOSE) result=<nil>; the child (RepOps role) ended not within 15 s; git members (5): last ended 20.008s after the close; still alive=5
+-- launcher=conhost close-act
+   child: [+    2ms] host: console window class=ConsoleWindowClass owner class=(none); self in any job=false; console processes before git=1
+   child: [+ 1194ms] git tree: pid=5048 exe=git.exe image=.../Git/cmd/git.exe inJob=true sharesThisConsole=false
+   child: [+ 1195ms] git tree: pid=15152 exe=git.exe image=.../mingw64/bin/git.exe inJob=true sharesThisConsole=false
+   child: [+ 1198ms] git tree: pid=19716 exe=conhost.exe image=.../Windows/System32/conhost.exe inJob=true sharesThisConsole=false
+   child: [+ 1200ms] git tree: pid=17996 exe=git.exe image=.../libexec/git-core/git.exe inJob=true sharesThisConsole=false
+   child: [+ 1202ms] git tree: pid=6548 exe=git-remote-https.exe image=.../libexec/git-core/git-remote-https.exe inJob=true sharesThisConsole=false
+   child: [+ 1204ms] visible top-level windows owned by the git tree: 0 []
+   child: [+ 1205ms] READY self=21584 hwnd=4655126 pids=5048,15152,19716,17996,6548
+   child: [+ 1259ms] signal received: terminated (Go maps CTRL_CLOSE_EVENT to SIGTERM)
+   child: [+ 1269ms] act: TerminateJobObject err=<nil>; Wait returned=true; all git members ended after 8.567ms; still alive=0
+   child: [+ 1270ms] CHILD leak scan: 0 hits over 0 files and 0 texts (11 forms)
+   main: PostMessage(WM_CLOSE) result=<nil>; the child (RepOps role) ended after 12ms (exit 0x0); git members (5): last ended 16ms after the close; still alive=0
+-- launcher=conhost close-passive
+   child: [+    2ms] host: console window class=ConsoleWindowClass owner class=(none); self in any job=false; console processes before git=1
+   child: [+ 1191ms] git tree: pid=5668 exe=git.exe image=.../Git/cmd/git.exe inJob=true sharesThisConsole=false
+   child: [+ 1193ms] git tree: pid=3728 exe=git.exe image=.../mingw64/bin/git.exe inJob=true sharesThisConsole=false
+   child: [+ 1195ms] git tree: pid=10376 exe=conhost.exe image=.../Windows/System32/conhost.exe inJob=true sharesThisConsole=false
+   child: [+ 1196ms] git tree: pid=12152 exe=git.exe image=.../libexec/git-core/git.exe inJob=true sharesThisConsole=false
+   child: [+ 1198ms] git tree: pid=1132 exe=git-remote-https.exe image=.../libexec/git-core/git-remote-https.exe inJob=true sharesThisConsole=false
+   child: [+ 1200ms] visible top-level windows owned by the git tree: 0 []
+   child: [+ 1201ms] READY self=16812 hwnd=4720662 pids=5668,3728,10376,12152,1132
+   child: [+ 1256ms] signal received: terminated (Go maps CTRL_CLOSE_EVENT to SIGTERM)
+   child: [+ 1257ms] passive: not acting; waiting to be ended by the system
+   child: [+ 1258ms] passive: git members alive=5
+   main: PostMessage(WM_CLOSE) result=<nil>; the child (RepOps role) ended after 5s (exit 0xC000013A); git members (5): last ended 5.009s after the close; still alive=0
+-- launcher=conpty close-act
+   child: [+    2ms] host: console window class=PseudoConsoleWindow owner class=(none); self in any job=false; console processes before git=1
+   child: [+ 1189ms] git tree: pid=13664 exe=git.exe image=.../Git/cmd/git.exe inJob=true sharesThisConsole=false
+   child: [+ 1191ms] git tree: pid=18296 exe=conhost.exe image=.../Windows/System32/conhost.exe inJob=true sharesThisConsole=false
+   child: [+ 1192ms] git tree: pid=19228 exe=git.exe image=.../mingw64/bin/git.exe inJob=true sharesThisConsole=false
+   child: [+ 1194ms] git tree: pid=9744 exe=git.exe image=.../libexec/git-core/git.exe inJob=true sharesThisConsole=false
+   child: [+ 1196ms] git tree: pid=16644 exe=git-remote-https.exe image=.../libexec/git-core/git-remote-https.exe inJob=true sharesThisConsole=false
+   child: [+ 1197ms] visible top-level windows owned by the git tree: 0 []
+   child: [+ 1198ms] READY self=15368 hwnd=2753604 pids=13664,18296,19228,9744,16644
+   child: [+ 1296ms] signal received: terminated (Go maps CTRL_CLOSE_EVENT to SIGTERM)
+   child: [+ 1306ms] act: TerminateJobObject err=<nil>; Wait returned=true; all git members ended after 8.535ms; still alive=0
+   child: [+ 1307ms] CHILD leak scan: 0 hits over 0 files and 0 texts (11 forms)
+   main: ClosePseudoConsole result=<nil>; the child (RepOps role) ended after 14ms (exit 0x0); git members (5): last ended 14ms after the close; still alive=0
+-- launcher=conpty close-passive
+   child: [+    2ms] host: console window class=PseudoConsoleWindow owner class=(none); self in any job=false; console processes before git=1
+   child: [+ 1188ms] git tree: pid=16944 exe=git.exe image=.../Git/cmd/git.exe inJob=true sharesThisConsole=false
+   child: [+ 1190ms] git tree: pid=20596 exe=conhost.exe image=.../Windows/System32/conhost.exe inJob=true sharesThisConsole=false
+   child: [+ 1192ms] git tree: pid=23716 exe=git.exe image=.../mingw64/bin/git.exe inJob=true sharesThisConsole=false
+   child: [+ 1194ms] git tree: pid=14044 exe=git.exe image=.../libexec/git-core/git.exe inJob=true sharesThisConsole=false
+   child: [+ 1195ms] git tree: pid=19236 exe=git-remote-https.exe image=.../libexec/git-core/git-remote-https.exe inJob=true sharesThisConsole=false
+   child: [+ 1197ms] visible top-level windows owned by the git tree: 0 []
+   child: [+ 1198ms] READY self=17688 hwnd=2819140 pids=16944,20596,23716,14044,19236
+   child: [+ 1305ms] signal received: terminated (Go maps CTRL_CLOSE_EVENT to SIGTERM)
+   child: [+ 1306ms] passive: not acting; waiting to be ended by the system
+   child: [+ 1307ms] passive: git members alive=5
+   main: ClosePseudoConsole result=<nil>; the child (RepOps role) ended after 5.015s (exit 0xC000013A); git members (5): last ended 5.021s after the close; still alive=0
+
+== Z-3: schannel with http.sslCAInfo (no http.schannelCheckRevoke anywhere) ==
+-- clone test CA + leaf; sslCAInfo + schannelUseSSLCAInfo=true: exit=0 elapsed=492ms timedOut=false err=<nil>
+-- ls-remote test CA + leaf; sslCAInfo + schannelUseSSLCAInfo=true: exit=0 elapsed=250ms timedOut=false err=<nil>
+-- clone self-signed leaf (httptest certificate) as sslCAInfo; schannelUseSSLCAInfo=true: exit=0 elapsed=476ms timedOut=false err=<nil>
+-- clone test CA + leaf; sslCAInfo WITHOUT schannelUseSSLCAInfo: exit=128 elapsed=184ms timedOut=false err=exit status 128
+   stderr| fatal: unable to access 'https://127.0.0.1:<port>/alpha.git/': schannel: SEC_E_UNTRUSTED_ROOT (0x80090325) - A cadeia de certificação foi emitida por uma autoridade que não é de confiança.
+-- clone test CA + leaf; no sslCAInfo (untrusted): exit=128 elapsed=184ms timedOut=false err=exit status 128
+   stderr| fatal: unable to access 'https://127.0.0.1:<port>/alpha.git/': schannel: SEC_E_UNTRUSTED_ROOT (0x80090325) - A cadeia de certificação foi emitida por uma autoridade que não é de confiança.
+
+== Z-4: bare clone into an existing empty folder, --git-dir, ownership check ==
+destination exists before the clone: true, entries=0
+-- clone --bare into the existing empty folder: exit=0 elapsed=502ms timedOut=false err=<nil>
+   destination entries after: 8
+-- --git-dir=<copy> for-each-ref: exit=0 elapsed=93ms timedOut=false err=<nil>
+-- ls-remote --heads --tags: exit=0 elapsed=241ms timedOut=false err=<nil>
+   for-each-ref stdout: 227 bytes, CR bytes=0, lines="cdfcbd4e56779c6e08039b56e497b63cec6f14b0 refs/heads/feature/x\n2756f2d99059eb780fb5319e4d7e6f179b0969f3 refs/heads/main\n2756f2d99059eb780fb5319e4d7e6f179b0969f3 refs/tags/v0\n3dbaf5b462447279233a2c74fea898bb6ea979af refs/tags/v1\n"
+   ls-remote stdout:    284 bytes, CR bytes=0, lines="cdfcbd4e56779c6e08039b56e497b63cec6f14b0\trefs/heads/feature/x\n2756f2d99059eb780fb5319e4d7e6f179b0969f3\trefs/heads/main\n2756f2d99059eb780fb5319e4d7e6f179b0969f3\trefs/tags/v0\n3dbaf5b462447279233a2c74fea898bb6ea979af\trefs/tags/v1\ncdfcbd4e56779c6e08039b56e497b63cec6f14b0\trefs/tags/v1^{}\n"
+   reference maps equal (ls-remote ^{} lines skipped): true (local=4 remote=4)
+   remote.origin.url=https://127.0.0.1:<port>/alpha.git (user information present: false); config mentions extraheader: false
+-- ownership (H-6): git's own test knob GIT_TEST_ASSUME_DIFFERENT_OWNER=1 simulates a folder owned by another user
+-- knob + --git-dir=<copy> (explicit, as the copier does): exit=0 elapsed=91ms timedOut=false err=<nil>
+-- knob + -C <copy> (discovery; control that the knob is effective): exit=128 elapsed=93ms timedOut=false err=exit status 128
+   stderr| fatal: detected dubious ownership in repository at '%TEMP%/poc6-1882013218/dest-60233c21/alpha.repops-incomplete'
+   stderr| To add an exception for this directory, call:
+   stderr| 
+   stderr| 	git config --global --add safe.directory %TEMP%/poc6-1882013218/dest-60233c21/alpha.repops-incomplete
+-- no knob + -C <copy> (control): exit=0 elapsed=91ms timedOut=false err=<nil>
+-- clone --bare into a NON-empty folder: exit=128 elapsed=93ms timedOut=false err=exit status 128
+   stderr| fatal: destination path '%TEMP%\poc6-1882013218\dest-233eafc5\full.repops-incomplete' already exists and is not an empty directory.
+   the user's file is intact: true; entries=1
+
+== Z-5: stall, http.lowSpeedLimit=1 http.lowSpeedTime=10 ==
+-- clone, server stops sending after 4096 bytes of the pack response: exit=128 elapsed=16.462s timedOut=false err=exit status 128
+   stderr| error: RPC failed; curl 28 Operation too slow. Less than 1 bytes/sec transferred the last 10 seconds
+   stderr| error: 61436 bytes of body are still expected
+   stderr| fetch-pack: unexpected disconnect while reading sideband packet
+   stderr| fatal: early EOF
+   stderr| fatal: fetch-pack: invalid index-pack output
+-- ls-remote, server holds info/refs before any byte: exit=128 elapsed=10.235s timedOut=false err=exit status 128
+   stderr| fatal: unable to access 'https://127.0.0.1:<port>/stallinfo.git/': Operation too slow. Less than 1 bytes/sec transferred the last 10 seconds
+-- clone, server holds info/refs before any byte: exit=128 elapsed=10.32s timedOut=false err=exit status 128
+   stderr| fatal: unable to access 'https://127.0.0.1:<port>/stallinfo.git/': Operation too slow. Less than 1 bytes/sec transferred the last 10 seconds
+
+== Z-5b: quiet period of 25 s before the pack (uploadpack.packObjectsHook sleeps), clone --quiet ==
+-- default keepalive (5 s), server flushes each write, lowSpeedTime=10: exit=0 elapsed=25.546s timedOut=false err=<nil>
+-- uploadpack.keepAlive=0 (no keepalive), lowSpeedTime=10: exit=128 elapsed=16.451s timedOut=false err=exit status 128
+   stderr| error: RPC failed; curl 28 Operation too slow. Less than 1 bytes/sec transferred the last 10 seconds
+   stderr| fatal: early EOF
+   stderr| fatal: fetch-pack: invalid index-pack output
+2026/12/10 22:45:00 cgi: copy error: write tcp 127.0.0.1:58163->127.0.0.1:51923: wsasend: Uma conexÃ£o estabelecida foi anulada pelo software no computador host.
+-- default keepalive, server does NOT flush (net/http buffers), lowSpeedTime=10: exit=128 elapsed=16.446s timedOut=false err=exit status 128
+   stderr| error: RPC failed; curl 28 Operation too slow. Less than 1 bytes/sec transferred the last 10 seconds
+   stderr| fatal: expected 'packfile'
+2026/12/10 22:45:17 cgi: copy error: write tcp 127.0.0.1:58163->127.0.0.1:51924: wsasend: Uma conexÃ£o estabelecida foi anulada pelo software no computador host.
+-- no byte at all before the CGI call (middleware delay), lowSpeedTime=10: exit=128 elapsed=16.379s timedOut=false err=exit status 128
+   stderr| error: RPC failed; curl 28 Operation too slow. Less than 1 bytes/sec transferred the last 10 seconds
+   stderr| fatal: expected flush after ref listing
+-- default keepalive (5 s), server flushes, lowSpeedTime=3 (shorter than the keepalive): exit=0 elapsed=25.521s timedOut=false err=<nil>
+pack hook environment dumps read: err=<nil>; HTTP_AUTHORIZATION present=false; HTTP_GIT_PROTOCOL present=true
+
+== Z-6: real stderr texts (clone into an existing empty folder, and ls-remote) ==
+-- clone 401-always: exit=128 elapsed=256ms timedOut=false err=exit status 128
+   stderr| fatal: could not read Username for 'https://127.0.0.1:<port>': terminal prompts disabled
+   temporary folder after the failure: exists=true entries=0
+-- ls-remote 401-always: exit=128 elapsed=180ms timedOut=false err=exit status 128
+   stderr| fatal: could not read Username for 'https://127.0.0.1:<port>': terminal prompts disabled
+-- clone 401-wrong-token: exit=128 elapsed=227ms timedOut=false err=exit status 128
+   stderr| fatal: could not read Username for 'https://127.0.0.1:<port>': terminal prompts disabled
+   temporary folder after the failure: exists=true entries=0
+-- ls-remote 401-wrong-token: exit=128 elapsed=162ms timedOut=false err=exit status 128
+   stderr| fatal: could not read Username for 'https://127.0.0.1:<port>': terminal prompts disabled
+-- clone 403-text-plain: exit=128 elapsed=227ms timedOut=false err=exit status 128
+   stderr| remote: Permission denied
+   stderr| fatal: unable to access 'https://127.0.0.1:<port>/s403.git/': The requested URL returned error: 403
+   temporary folder after the failure: exists=true entries=0
+-- ls-remote 403-text-plain: exit=128 elapsed=165ms timedOut=false err=exit status 128
+   stderr| remote: Permission denied
+   stderr| fatal: unable to access 'https://127.0.0.1:<port>/s403.git/': The requested URL returned error: 403
+-- clone 404: exit=128 elapsed=235ms timedOut=false err=exit status 128
+   stderr| remote: Not Found
+   stderr| fatal: repository 'https://127.0.0.1:<port>/s404.git/' not found
+   temporary folder after the failure: exists=true entries=0
+-- ls-remote 404: exit=128 elapsed=176ms timedOut=false err=exit status 128
+   stderr| remote: Not Found
+   stderr| fatal: repository 'https://127.0.0.1:<port>/s404.git/' not found
+-- clone 500: exit=128 elapsed=248ms timedOut=false err=exit status 128
+   stderr| remote: Internal Server Error
+   stderr| fatal: unable to access 'https://127.0.0.1:<port>/s500.git/': The requested URL returned error: 500
+   temporary folder after the failure: exists=true entries=0
+-- ls-remote 500: exit=128 elapsed=196ms timedOut=false err=exit status 128
+   stderr| remote: Internal Server Error
+   stderr| fatal: unable to access 'https://127.0.0.1:<port>/s500.git/': The requested URL returned error: 500
+-- clone 301: exit=128 elapsed=247ms timedOut=false err=exit status 128
+   stderr| fatal: unable to access 'https://127.0.0.1:<port>/s301.git/': The requested URL returned error: 301
+   temporary folder after the failure: exists=true entries=0
+-- ls-remote 301: exit=128 elapsed=178ms timedOut=false err=exit status 128
+   stderr| fatal: unable to access 'https://127.0.0.1:<port>/s301.git/': The requested URL returned error: 301
+-- clone closed-connection-info-refs: exit=128 elapsed=222ms timedOut=false err=exit status 128
+   stderr| fatal: unable to access 'https://127.0.0.1:<port>/closeinfo.git/': Empty reply from server
+   temporary folder after the failure: exists=true entries=0
+-- ls-remote closed-connection-info-refs: exit=128 elapsed=176ms timedOut=false err=exit status 128
+   stderr| fatal: unable to access 'https://127.0.0.1:<port>/closeinfo.git/': Empty reply from server
+-- clone closed-connection-mid-pack: exit=128 elapsed=455ms timedOut=false err=exit status 128
+   stderr| error: RPC failed; curl 18 transfer closed with outstanding read data remaining
+   stderr| error: 61436 bytes of body are still expected
+   stderr| fetch-pack: unexpected disconnect while reading sideband packet
+   stderr| fatal: early EOF
+   stderr| fatal: fetch-pack: invalid index-pack output
+   temporary folder after the failure: exists=true entries=0
+-- clone closed-port: exit=128 elapsed=2.258s timedOut=false err=exit status 128
+   stderr| fatal: unable to access 'https://127.0.0.1:<closed-port>/alpha.git/': Failed to connect to 127.0.0.1 port <closed-port> after 2047 ms: Could not connect to server
+   temporary folder after the failure: exists=true entries=0
+-- ls-remote closed-port: exit=128 elapsed=2.215s timedOut=false err=exit status 128
+   stderr| fatal: unable to access 'https://127.0.0.1:<closed-port>/alpha.git/': Failed to connect to 127.0.0.1 port <closed-port> after 2053 ms: Could not connect to server
+-- clone untrusted-certificate: exit=128 elapsed=197ms timedOut=false err=exit status 128
+   stderr| fatal: unable to access 'https://127.0.0.1:<port>/alpha.git/': schannel: SEC_E_UNTRUSTED_ROOT (0x80090325) - A cadeia de certificação foi emitida por uma autoridade que não é de confiança.
+   temporary folder after the failure: exists=true entries=0
+-- ls-remote untrusted-certificate: exit=128 elapsed=146ms timedOut=false err=exit status 128
+   stderr| fatal: unable to access 'https://127.0.0.1:<port>/alpha.git/': schannel: SEC_E_UNTRUSTED_ROOT (0x80090325) - A cadeia de certificação foi emitida por uma autoridade que não é de confiança.
+-- clone with core.longpaths=false into a 224-character destination: exit=128 elapsed=188ms timedOut=false err=exit status 128
+   stderr| fatal: '$GIT_DIR' too big
+   stderr| fatal: remote helper 'https' aborted session
+   temporary folder after the failure: exists=true entries=0
+-- clone with core.longpaths=false into a 257-character destination: exit=1 elapsed=113ms timedOut=false err=exit status 1
+   stderr| warning: unable to access '%TEMP%/poc6-1882013218/deep225/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/alpha.repops-incomplete/config': Filename too long
+   stderr| %TEMP%/poc6-1882013218/deep225/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/alpha.repops-incomplete: Filename too long
+   temporary folder after the failure: exists=true entries=0
+
+== Z-6 extra: core.longpaths=true (production) at several destination lengths ==
+-- clone, core.longpaths=true, 224-character destination: exit=128 elapsed=173ms timedOut=false err=exit status 128
+   stderr| fatal: '$GIT_DIR' too big
+   stderr| fatal: remote helper 'https' aborted session
+-- clone, core.longpaths=true, 257-character destination: exit=128 elapsed=173ms timedOut=false err=exit status 128
+   stderr| warning: unable to access '%TEMP%/poc6-1882013218/long225/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/alpha.repops-incomplete/config': Filename too long
+   stderr| fatal: unable to access '%TEMP%/poc6-1882013218/long225/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/alpha.repops-incomplete/config': Filename too long
+   stderr| fatal: remote helper 'https' aborted session
+-- clone, core.longpaths=true, 334-character destination: exit=128 elapsed=198ms timedOut=false err=exit status 128
+   stderr| warning: unable to access '%TEMP%/poc6-1882013218/long300/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/alpha.repops-incomplete/config': Filename too long
+   stderr| fatal: unable to access '%TEMP%/poc6-1882013218/long300/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/d123456789/alpha.repops-incomplete/config': Filename too long
+   stderr| fatal: remote helper 'https' aborted session
+
+== Z-6 extra: longest destination accepted by clone --bare (core.longpaths=true) ==
+   destination length 150: exit=0 
+   destination length 187: exit=0 
+   destination length 205: exit=0 
+   destination length 214: exit=0 
+   destination length 219: exit=0 
+   destination length 221: exit=128 fatal: '$GIT_DIR' too big
+   destination length 220: exit=0 
+   longest accepted destination: 220 characters; first refused: 221
+
+== Z-7: exec.LookPath("git") with a git.exe in the current folder ==
+-- PATH=System32 only, NoDefaultCurrentDirectoryInExePath unset: result="git.exe" abs=false ext=".exe" err=exec: "git": cannot run executable found relative to current directory ErrDot=true
+-- PATH=System32 only, NoDefaultCurrentDirectoryInExePath set: result="" abs=false ext="" err=exec: "git": executable file not found in %PATH% ErrDot=false
+-- PATH=System32;<git>\cmd, unset: result="git.exe" abs=false ext=".exe" err=exec: "git": cannot run executable found relative to current directory ErrDot=true
+-- PATH=System32;<git>\cmd, set: result=".../Git/cmd/git.exe" abs=true ext=".exe" err=<nil> ErrDot=false
+
+== Sentinel ==
+leak scan: 0 hits over 441 files and 707 texts (22 forms)
+server requests logged: 108 (method, path, query, authPresent, authOK only)
