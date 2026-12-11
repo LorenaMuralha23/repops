@@ -7,8 +7,8 @@
 | | |
 |---|---|
 | Phase | **MVP implementation** — UC-01 (#9), UC-02 (#10), UC-03 (#11), UC-06 (#12) and UC-04 (#13) delivered |
-| Current objective | #14 (UC-05 bulk delete with optional local copy): spec approved (D-064); next the DEV implementation plan, then QA plan review, owner approval and slices; then the terminal menu (#42) |
-| Active Issue | #14 UC-05 (spec approved, D-064; implementation plan not started) |
+| Current objective | #14 (UC-05 bulk delete with optional local copy): spec approved (D-064), implementation plan approved (D-065); next step zero (Windows git process spike), then slices 1..8; then the terminal menu (#42) |
+| Active Issue | #14 UC-05 (plan approved, D-065; step zero next) |
 | Repository | https://github.com/LorenaMuralha23/repops |
 | Board | https://github.com/users/LorenaMuralha23/projects/14 |
 
@@ -22,7 +22,7 @@
 
 ## In progress
 
-- #14 UC-05: spec [uc-05-delete-repositories.md](specs/uc-05-delete-repositories.md) **Approved (D-064)**, after the [QA review](qa/spec-review-uc-05.md). Next: DEV implementation plan, QA plan review, owner approval, then slices. The UC-06 changes approved by D-064 (re-publish commands with `git --git-dir=<copy> push`, BR-08 amended; the two next-step wordings) are implemented within #14's slices. Each live run (AC-33) still needs the exact operation list approved by the owner before it runs; the D-036 safeguard 2 stays a separate approval (D-037). No code yet.
+- #14 UC-05: spec [uc-05-delete-repositories.md](specs/uc-05-delete-repositories.md) **Approved (D-064)**, clarified by D-065; implementation plan [uc-05](architecture/plans/uc-05-implementation-plan.md) **Approved (D-065)** after the [QA plan review](qa/plan-review-uc-05.md). Next: step zero, the Windows git process spike (`spikes/poc6-git-process/`, loopback only, no GitHub call; authorized by D-065 Q-3; QA validates its record before slice 4), then slices 1..8, each needing the owner's go-ahead to start; D-10 standing authorization for commit and PR after QA approves each slice (merges stay with the owner). The UC-06 changes approved by D-064 are implemented within #14's slices. Each live run (AC-33) still needs the exact operation list approved by the owner before it runs; the D-036 safeguard 2 stays a separate approval (D-037). No code yet.
 
 ## Pending decisions
 
@@ -35,6 +35,7 @@ None.
 - MVP order after #12: #13, #14, then the terminal menu (#42, D-055). #40 (CI) and #41 (release) are in the Backlog; neither authorizes a pipeline or a release.
 - CI (separate owner authorization): UC-03 AC-26 and Unix signal tests, AC-31 real keychain on macOS/Linux, macOS child-process check of AC-29, translated-locale test on Linux (D-036), QA safeguard 2 live invalid-token `ls-remote` with owner approval (D-037).
 - ADR-0009 tooling (GoReleaser, supply-chain controls) stays Proposed until CI exists (D-033).
+- Future spec item (D-065 Q-6, QA-P5-17): the residual risk that GitHub serves an empty reference list for a repository with content, so an empty copy would verify; a cross-check (for example the listing's `isEmpty` field) would be a UC-02 listing change. No change in #14.
 
 ## Blockers
 
@@ -52,5 +53,5 @@ None.
 - [CLAUDE.md](../CLAUDE.md) · [Workflow](engineering/development-workflow.md) · [Board integration](engineering/github-projects.md) · [Decisions](decisions.md)
 - Product: [Vision (hypotheses)](product/vision.md) · [Discovery](product/discovery.md) · [Reference analysis](product/reference-analysis.md) · [MVP](product/mvp.md) · [Requirements](product/requirements.md) · [Business rules](product/business-rules.md)
 - Specs: [README](specs/README.md) · [UC-01](specs/uc-01-connect-github-account.md) · [UC-02](specs/uc-02-list-owned-repositories.md) · [UC-03](specs/uc-03-select-repositories.md) · [UC-04](specs/uc-04-change-visibility.md) · [UC-05](specs/uc-05-delete-repositories.md) · [UC-06](specs/uc-06-execution-safety-and-report.md)
-- Architecture: [Proposal](architecture/mvp-architecture-proposal.md) · [ADRs](architecture/adr/) · [Test strategy](architecture/test-strategy.md) · [PoC plan](architecture/poc-plan.md) · [UC-01 plan](architecture/plans/uc-01-implementation-plan.md) · [UC-02 plan](architecture/plans/uc-02-implementation-plan.md) · [UC-03 plan](architecture/plans/uc-03-implementation-plan.md) · [UC-06 plan](architecture/plans/uc-06-implementation-plan.md) · [UC-04 plan](architecture/plans/uc-04-implementation-plan.md)
+- Architecture: [Proposal](architecture/mvp-architecture-proposal.md) · [ADRs](architecture/adr/) · [Test strategy](architecture/test-strategy.md) · [PoC plan](architecture/poc-plan.md) · [UC-01 plan](architecture/plans/uc-01-implementation-plan.md) · [UC-02 plan](architecture/plans/uc-02-implementation-plan.md) · [UC-03 plan](architecture/plans/uc-03-implementation-plan.md) · [UC-06 plan](architecture/plans/uc-06-implementation-plan.md) · [UC-04 plan](architecture/plans/uc-04-implementation-plan.md) · [UC-05 plan](architecture/plans/uc-05-implementation-plan.md)
 - QA: [MVP spec review](qa/spec-review-mvp.md) · [Architecture review](qa/architecture-review-mvp.md) · [UC-01 spec review](qa/spec-review-uc-01.md) · [UC-02 spec review](qa/spec-review-uc-02.md) · [UC-03 spec review](qa/spec-review-uc-03.md) · slice validations and live evidence in `qa/` · [Learning log](learning/learning-log.md)
