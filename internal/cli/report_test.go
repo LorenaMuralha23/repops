@@ -185,7 +185,7 @@ func TestReportLayout(t *testing.T) {
 		got := lines[at+1 : end-1]
 		want := []string{
 			"  - rate limit reached: run again after the retry-after time, when it is known.",
-			"  - local copy failed: fix the cause in the detail; remove an incomplete folder yourself (RepOps never reuses or deletes it); run again.",
+			"  - local copy failed: fix the cause in the detail; remove an incomplete folder yourself (RepOps never reuses or deletes it), checking its content before removing it; run again.",
 			"  - verify on GitHub: verify on GitHub before running again.",
 		}
 		if strings.Join(got, "\n") != strings.Join(want, "\n") {
@@ -320,6 +320,24 @@ func TestReportUnrecognizedOutcome(t *testing.T) {
 	}
 }
 
+// UC-06 section 6 as amended by D-064: the two next-step wordings, exactly.
+func TestReportAmendedNextSteps(t *testing.T) {
+	for _, tc := range []struct {
+		reason exec.Reason
+		want   string
+	}{
+		{exec.ReasonNotApplied, "  - change not applied: check on GitHub before running again: the change may still be applied later; " +
+			"for a deletion, keep the local copy until you have verified the deletion on GitHub."},
+		{exec.ReasonCopyFailed, "  - local copy failed: fix the cause in the detail; remove an incomplete folder yourself " +
+			"(RepOps never reuses or deletes it), checking its content before removing it; run again."},
+	} {
+		lines := linesOf(t, renderReportFor("linux", exec.Report{Entries: []exec.Entry{entryOf(1, status.Failed, tc.reason)}}))
+		if indexOf(lines, tc.want) < 0 {
+			t.Errorf("%s: no line %q in:\n%s", tc.reason, tc.want, strings.Join(lines, "\n"))
+		}
+	}
+}
+
 // UC-06 AC-19: an incomplete folder is never a copy; no verified copy, no
 // restore text; a destination with a space is quoted.
 func TestReportRestoreText(t *testing.T) {
@@ -340,6 +358,10 @@ func TestReportRestoreText(t *testing.T) {
 	out = renderReportFor("windows", exec.Report{Entries: []exec.Entry{win}})
 	if !strings.Contains(out, `git clone "C:\my backups\repo 1" NEW_FOLDER`) {
 		t.Errorf("windows:\n%s", out)
+	}
+	if !strings.Contains(out, `git "--git-dir=C:\my backups\repo 1" push NEW_REMOTE_URL --all`) ||
+		!strings.Contains(out, `git "--git-dir=C:\my backups\repo 1" push NEW_REMOTE_URL --tags`) || strings.Contains(out, "git -C") {
+		t.Errorf("windows re-publish lines:\n%s", out)
 	}
 	// A relative path is never written as a path.
 	rel := entryOf(1, status.Failed, exec.ReasonNotApplied)
