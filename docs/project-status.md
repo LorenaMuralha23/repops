@@ -7,8 +7,8 @@
 | | |
 |---|---|
 | Phase | **MVP implementation** — UC-01 (#9), UC-02 (#10), UC-03 (#11), UC-06 (#12) and UC-04 (#13) delivered |
-| Current objective | #14 (UC-05 bulk delete with optional local copy): spec approved (D-064), implementation plan approved (D-065); step zero (Windows git process spike) done and validated, D-066 recorded; slice 1 (port methods, adapter, allowlist) done and QA-approved ([validation](qa/validation-uc-05-slice-1.md)); next slice 2 (the deletion operation, needs the owner's go-ahead), then slices 2..8; then the terminal menu (#42) |
-| Active Issue | #14 UC-05 (step zero and slice 1 done; slice 2 next, awaiting the owner's go-ahead) |
+| Current objective | #14 (UC-05 bulk delete with optional local copy): spec approved (D-064), implementation plan approved (D-065); step zero (Windows git process spike) done and validated, D-066 recorded; slices 1 and 2 (port methods and adapter; the deletion operation) done and QA-approved ([slice 1](qa/validation-uc-05-slice-1.md), [slice 2](qa/validation-uc-05-slice-2.md)); next slice 3 (the UC-06 changes of D-064, needs the owner's go-ahead), then slices 2..8; then the terminal menu (#42) |
+| Active Issue | #14 UC-05 (step zero and slices 1 and 2 done; slice 3 next, awaiting the owner's go-ahead) |
 | Repository | https://github.com/LorenaMuralha23/repops |
 | Board | https://github.com/users/LorenaMuralha23/projects/14 |
 

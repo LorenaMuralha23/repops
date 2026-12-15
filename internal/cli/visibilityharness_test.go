@@ -185,6 +185,11 @@ type harnessRepository struct {
 	repos   map[string]ports.RepoState
 	reads   int
 	changes []string // "owner/name: visibility", sanitized
+	// deletions counts DeleteRepository calls that reached the fake. The
+	// visibility command never makes one, so the tests assert it stays zero
+	// (QA-W1-1): a wrong call would otherwise look like an ordinary network
+	// failure.
+	deletions int
 }
 
 var _ ports.RepositoryGateway = (*harnessRepository)(nil)
@@ -266,6 +271,9 @@ func (h *harnessRepository) DeleteRepository(ctx context.Context, _ ports.Secret
 	if err := ctx.Err(); err != nil {
 		return ports.RepositoryDeletion{}, err
 	}
+	h.mu.Lock()
+	h.deletions++
+	h.mu.Unlock()
 	return ports.RepositoryDeletion{}, &ports.NetworkError{Step: ports.StepRepositoryDelete, NotSent: true}
 }
 
@@ -709,6 +717,16 @@ func TestHarnessRepositoryIsStateful(t *testing.T) {
 	if b.String() != harnessSummaryLine(3, 1)+"[harness] changed "+listLogin+"/priv-1: public\n" {
 		t.Fatalf("summary %q", b.String())
 	}
+	// The deletion is refused as not sent and is counted, so a wrong call shows.
+	if _, err := h.DeleteRepository(ctx, tok, listLogin, "priv-1"); !errors.As(err, &ne) || !ne.NotSent || h.deletions != 1 {
+		t.Fatalf("deletion: %v, counted %d", err, h.deletions)
+	}
+	if _, err := h.DeleteRepository(done, tok, listLogin, "priv-1"); err != context.Canceled || h.deletions != 1 {
+		t.Fatalf("deletion with a done context: %v, counted %d", err, h.deletions)
+	}
+	if st, _ := h.GetRepository(ctx, tok, listLogin, "priv-1"); st.Name != "priv-1" {
+		t.Fatal("a refused deletion changed the fixture")
+	}
 	// A hostile name is sanitized in the summary.
 	h.SetVisibility(ctx, tok, listLogin, visHarnessHostileName, "public")
 	b.Reset()
@@ -868,8 +886,8 @@ func TestVisibilityHarnessRehearsal(t *testing.T) {
 		mustContain(t, res.stdout, "Skipped (2):", "already private", msgNothingToChange)
 		var b strings.Builder
 		h.summary(&b)
-		if b.String() != harnessSummaryLine(0, 0) {
-			t.Fatalf("summary %q", b.String())
+		if b.String() != harnessSummaryLine(0, 0) || h.deletions != 0 {
+			t.Fatalf("summary %q, deletion calls %d", b.String(), h.deletions)
 		}
 	})
 }
