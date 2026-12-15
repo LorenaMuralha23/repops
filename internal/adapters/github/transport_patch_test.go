@@ -57,13 +57,34 @@ func TestGetRepositoryDropReportsNetworkError(t *testing.T) {
 }
 
 // TestProductionClientRefusesWritesElsewhereBeforeAnyConnection covers C2/C4:
-// a DELETE-like method, or PATCH/POST/PUT anywhere the pattern does not
-// cover, is refused by the allowlist before a connection exists.
+// a write method anywhere the patterns do not cover is refused by the
+// allowlist before a connection exists.
+//
+// Requirement change, not a weakened test: until UC-05 the first row was
+// DELETE /repos/octo-user/alpha. D-064 (spec S-13, plan §4.6) allows DELETE on
+// exactly /repos/{owner}/{repo} and GET on /repositories/{id}; those forms are
+// tested as allowed in allowlist_repos_test.go and through the stub in
+// repository_delete_test.go. DELETE and every other method stay refused on
+// every other path, including /repositories/{id}.
 func TestProductionClientRefusesWritesElsewhereBeforeAnyConnection(t *testing.T) {
 	s := newH2Stub(t)
 	c := s.productionClient(t)
 	for _, r := range []struct{ method, path string }{
-		{"DELETE", "/repos/octo-user/alpha"},
+		{"DELETE", "/repos/octo-user"},
+		{"DELETE", "/repos/octo-user/alpha/"},
+		{"DELETE", "/repos/octo-user/alpha/branches"},
+		{"DELETE", "/repos/octo-user/.."},
+		{"DELETE", "/repos/octo-user/alpha?x=1"},
+		{"DELETE", "/user"},
+		{"DELETE", "/graphql"},
+		{"DELETE", "/repositories/101"},
+		{"delete", "/repos/octo-user/alpha"},
+		{"PATCH", "/repositories/101"},
+		{"POST", "/repositories/101"},
+		{"GET", "/repositories/0"},
+		{"GET", "/repositories/0101"},
+		{"GET", "/repositories/101/"},
+		{"GET", "/repositories/-1"},
 		{"PUT", "/repos/octo-user/alpha"},
 		{"POST", "/repos/octo-user/alpha"},
 		{"HEAD", "/repos/octo-user/alpha"},

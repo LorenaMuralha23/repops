@@ -2,11 +2,12 @@
 // no SDK. It implements ports.GitHubGateway: the UC-01 authentication subset
 // (ADR-0003: device flow, token refresh, GET /user) and the UC-02 GraphQL
 // listing of owned repositories; and ports.RepositoryGateway: the UC-04 read
-// and visibility change of one repository.
+// and visibility change of one repository, and the UC-05 deletion and
+// identifier read.
 //
-// Safety properties (S-16, S-17, AC-29, AC-44; UC-02 S-15, AC-27):
-//   - only four exact endpoints and GET/PATCH /repos/{owner}/{repo} can be
-//     reached (allowlistTransport);
+// Safety properties (S-16, S-17, AC-29, AC-44; UC-02 S-15, AC-27; UC-05 S-13):
+//   - only four exact endpoints, GET/PATCH/DELETE /repos/{owner}/{repo} and
+//     GET /repositories/{id} can be reached (allowlistTransport);
 //   - redirects are never followed, and the transport never re-sends a request
 //     (HTTP/1.1 only, no connection reuse; see newTransport);
 //   - secrets travel only in form bodies and the Authorization header, never
@@ -23,6 +24,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -43,6 +45,9 @@ const (
 	pathUser        = "/user"
 	pathGraphQL     = "/graphql"
 	pathRepos       = "/repos/"
+	// pathRepositories is the identifier read of the UC-05 state check
+	// (spec §4.11, OQ-4 option (d)); GET only.
+	pathRepositories = "/repositories/"
 
 	// verificationPrefix: the only accepted verification URLs (S-17).
 	verificationPrefix = "https://github.com/"
@@ -99,15 +104,17 @@ var errBlocked = errors.New("request blocked by the RepOps network allowlist")
 
 type endpoint struct{ method, scheme, host, path string }
 
-// repoPattern is the one allowed endpoint family that has a variable part:
-// GET and PATCH /repos/{owner}/{repo} on the API host (UC-04 plan §5). It is
-// kept apart from the exact entries so `allowed` stays at four.
+// repoPattern is an allowed endpoint family that has a variable part: GET,
+// PATCH (UC-04 plan §5) and DELETE (UC-05 spec S-13, plan §4.6)
+// /repos/{owner}/{repo} on the API host. It is kept apart from the exact
+// entries so `allowed` stays at four.
 type repoPattern struct{ scheme, host string }
 
-// matches reports whether the method and URL are GET or PATCH on exactly
-// /repos/{owner}/{repo}, each segment a valid path segment.
+// matches reports whether the method and URL are GET, PATCH or DELETE on
+// exactly /repos/{owner}/{repo}, each segment a valid path segment.
 func (p repoPattern) matches(method string, u *url.URL) bool {
-	if (method != http.MethodGet && method != http.MethodPatch) || u.Scheme != p.scheme || u.Host != p.host {
+	if (method != http.MethodGet && method != http.MethodPatch && method != http.MethodDelete) ||
+		u.Scheme != p.scheme || u.Host != p.host {
 		return false
 	}
 	rest, ok := strings.CutPrefix(u.Path, pathRepos)
@@ -116,6 +123,34 @@ func (p repoPattern) matches(method string, u *url.URL) bool {
 	}
 	owner, name, ok := strings.Cut(rest, "/")
 	return ok && validSegment(owner) && validSegment(name)
+}
+
+// idPattern is the other variable family: GET /repositories/{id} on the API
+// host, the identifier read of the UC-05 state check (spec S-13, plan §4.6).
+type idPattern struct{ scheme, host string }
+
+// maxIDDigits is the number of decimal digits of the largest int64.
+const maxIDDigits = 19
+
+// matches reports whether the method and URL are GET on exactly
+// /repositories/{id}, where id is 1 to 19 ASCII digits without a leading zero
+// that parse as a positive int64. A sign, a leading zero, a slash, an escape
+// or anything else is refused.
+func (p idPattern) matches(method string, u *url.URL) bool {
+	if method != http.MethodGet || u.Scheme != p.scheme || u.Host != p.host {
+		return false
+	}
+	id, ok := strings.CutPrefix(u.Path, pathRepositories)
+	if !ok || id == "" || len(id) > maxIDDigits || id[0] == '0' {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		if id[i] < '0' || id[i] > '9' {
+			return false
+		}
+	}
+	n, err := strconv.ParseInt(id, 10, 64)
+	return err == nil && n > 0
 }
 
 // validSegment: one path segment of ASCII letters, digits, '.', '-' and '_',
@@ -137,13 +172,15 @@ func validSegment(s string) bool {
 }
 
 // allowlistTransport lets through exactly the three UC-01 endpoints and the
-// GraphQL endpoint (UC-02), plus GET and PATCH on /repos/{owner}/{repo}
-// (UC-04), with no query string, fragment or user info. Everything else fails
-// before any connection is made.
+// GraphQL endpoint (UC-02), plus GET, PATCH (UC-04) and DELETE (UC-05) on
+// /repos/{owner}/{repo} and GET on /repositories/{id} (UC-05), with no query
+// string, fragment or user info. Everything else fails before any connection
+// is made.
 type allowlistTransport struct {
 	base    http.RoundTripper
 	allowed []endpoint
 	repos   repoPattern
+	ids     idPattern
 }
 
 func newAllowlist(base http.RoundTripper, auth, api string) *allowlistTransport {
@@ -157,14 +194,14 @@ func newAllowlist(base http.RoundTripper, auth, api string) *allowlistTransport 
 		{http.MethodPost, a.Scheme, a.Host, pathAccessToken},
 		{http.MethodGet, p.Scheme, p.Host, pathUser},
 		{http.MethodPost, p.Scheme, p.Host, pathGraphQL},
-	}, repos: repoPattern{p.Scheme, p.Host}}
+	}, repos: repoPattern{p.Scheme, p.Host}, ids: idPattern{p.Scheme, p.Host}}
 }
 
 func (t *allowlistTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	u := r.URL
 	ok := u.User == nil && u.RawQuery == "" && !u.ForceQuery && u.Fragment == "" && u.Opaque == "" &&
 		u.RawPath == "" && (slices.Contains(t.allowed, endpoint{r.Method, u.Scheme, u.Host, u.Path}) ||
-		t.repos.matches(r.Method, u))
+		t.repos.matches(r.Method, u) || t.ids.matches(r.Method, u))
 	if !ok {
 		if r.Body != nil {
 			_ = r.Body.Close()

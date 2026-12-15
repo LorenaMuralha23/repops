@@ -25,6 +25,10 @@ const (
 	ContractInProgressMessage = "A previous visibility change is still in progress."
 	// ContractNotFoundMessage is GitHub's 404 text.
 	ContractNotFoundMessage = "Not Found"
+	// ContractDeleteRefusedMessage is the message of the 409 and 422 answers
+	// to the DELETE in the contract. It is fixture text, not a recorded GitHub
+	// message: the contract checks only that GitHub's message is the detail.
+	ContractDeleteRefusedMessage = "Repository deletion refused by the contract fixture."
 )
 
 // ContractRepoState is the state of the fixture repository as a read returns
@@ -37,7 +41,7 @@ func ContractRepoState(visibility string) ports.RepoState {
 }
 
 // RepositoryScenario names one situation GitHub can produce for a repository
-// read or visibility change. Each implementation stages it its own way.
+// read, visibility change, deletion or identifier read. Each implementation stages it its own way.
 type RepositoryScenario string
 
 // Repository contract scenarios.
@@ -69,6 +73,33 @@ const (
 	ScChangeServerError RepositoryScenario = "visibility: 500"
 	ScChangeNetwork     RepositoryScenario = "visibility: network failure before a connection"
 	ScChangeBadValue    RepositoryScenario = "visibility: argument other than public or private"
+
+	// UC-05 (plan §4.2): the DELETE and the identifier read.
+	ScDeleteNoContent   RepositoryScenario = "delete: 204"
+	ScDeleteOK          RepositoryScenario = "delete: 200 with a body"
+	ScDeleteAccepted    RepositoryScenario = "delete: 202"
+	ScDeleteRejected    RepositoryScenario = "delete: 401"
+	ScDeletePrimary     RepositoryScenario = "delete: 403 x-ratelimit-remaining 0"
+	ScDeleteSecondary   RepositoryScenario = "delete: 403 secondary rate limit message"
+	ScDeleteForbidden   RepositoryScenario = "delete: 403 not a rate limit"
+	ScDeleteSSO         RepositoryScenario = "delete: 403 with X-GitHub-SSO"
+	ScDeleteNotFound    RepositoryScenario = "delete: 404"
+	ScDeleteConflict    RepositoryScenario = "delete: 409"
+	ScDeleteInvalid     RepositoryScenario = "delete: 422"
+	ScDeleteRedirect    RepositoryScenario = "delete: 307 redirect"
+	ScDeleteServerError RepositoryScenario = "delete: 500"
+	ScDeleteNetwork     RepositoryScenario = "delete: network failure before a connection"
+	ScDeleteDropped     RepositoryScenario = "delete: connection dropped after the request"
+	ScByIDOK            RepositoryScenario = "get by id: ok"
+	ScByIDRejected      RepositoryScenario = "get by id: 401"
+	ScByIDPrimary       RepositoryScenario = "get by id: 403 x-ratelimit-remaining 0"
+	ScByIDForbiddenSSO  RepositoryScenario = "get by id: 403 with X-GitHub-SSO"
+	ScByIDNotFound      RepositoryScenario = "get by id: 404"
+	ScByIDRedirect      RepositoryScenario = "get by id: 301 redirect"
+	ScByIDServerError   RepositoryScenario = "get by id: 500"
+	ScByIDMalformed     RepositoryScenario = "get by id: malformed body"
+	ScByIDNetwork       RepositoryScenario = "get by id: network failure"
+	ScByIDNotPositive   RepositoryScenario = "get by id: identifier 0"
 )
 
 type repoMethod int
@@ -76,6 +107,8 @@ type repoMethod int
 const (
 	callGetRepository repoMethod = iota
 	callSetVisibility
+	callDeleteRepository
+	callGetRepositoryByID
 )
 
 type repoCase struct {
@@ -104,7 +137,7 @@ func repoCases() []repoCase {
 		return func(t *testing.T, _ any, err error) {
 			t.Helper()
 			var n *ports.NetworkError
-			if !errors.As(err, &n) || n.Step != step || (notSent && !n.NotSent) {
+			if !errors.As(err, &n) || n.Step != step || n.NotSent != notSent {
 				t.Fatalf("error = %v, want *NetworkError for %v (NotSent %v)", err, step, notSent)
 			}
 		}
@@ -161,7 +194,18 @@ func repoCases() []repoCase {
 			}
 		}
 	}
-	const get, set = ports.StepRepositoryRead, ports.StepVisibilityChange
+	deletion := func(status int) func(*testing.T, any, error) {
+		return func(t *testing.T, got any, err error) {
+			t.Helper()
+			if err != nil {
+				t.Fatalf("error = %v", err)
+			}
+			if d := got.(ports.RepositoryDeletion); d.Status != status {
+				t.Fatalf("deletion = %+v, want status %d", d, status)
+			}
+		}
+	}
+	const get, set, del = ports.StepRepositoryRead, ports.StepVisibilityChange, ports.StepRepositoryDelete
 	reset := ContractRateLimitReset
 	return []repoCase{
 		{ScRepoOK, callGetRepository, state(ContractRepoState("private"))},
@@ -191,6 +235,31 @@ func repoCases() []repoCase {
 		{ScChangeServerError, callSetVisibility, unexpected(set, 500, "")},
 		{ScChangeNetwork, callSetVisibility, network(set, true)},
 		{ScChangeBadValue, callSetVisibility, network(set, true)},
+		{ScDeleteNoContent, callDeleteRepository, deletion(204)},
+		{ScDeleteOK, callDeleteRepository, deletion(200)},
+		{ScDeleteAccepted, callDeleteRepository, deletion(202)},
+		{ScDeleteRejected, callDeleteRepository, rejected},
+		{ScDeletePrimary, callDeleteRepository, rateLimit(del, false, reset)},
+		{ScDeleteSecondary, callDeleteRepository, rateLimit(del, true, time.Time{})},
+		{ScDeleteForbidden, callDeleteRepository, forbidden(del, false, ContractForbiddenMessage)},
+		{ScDeleteSSO, callDeleteRepository, forbidden(del, true, ContractForbiddenMessage)},
+		{ScDeleteNotFound, callDeleteRepository, unexpected(del, 404, ContractNotFoundMessage)},
+		{ScDeleteConflict, callDeleteRepository, unexpected(del, 409, ContractDeleteRefusedMessage)},
+		{ScDeleteInvalid, callDeleteRepository, unexpected(del, 422, ContractDeleteRefusedMessage)},
+		{ScDeleteRedirect, callDeleteRepository, unexpected(del, 307, "redirect")},
+		{ScDeleteServerError, callDeleteRepository, unexpected(del, 500, "")},
+		{ScDeleteNetwork, callDeleteRepository, network(del, true)},
+		{ScDeleteDropped, callDeleteRepository, network(del, false)},
+		{ScByIDOK, callGetRepositoryByID, state(ContractRepoState("private"))},
+		{ScByIDRejected, callGetRepositoryByID, rejected},
+		{ScByIDPrimary, callGetRepositoryByID, rateLimit(get, false, reset)},
+		{ScByIDForbiddenSSO, callGetRepositoryByID, forbidden(get, true, ContractForbiddenMessage)},
+		{ScByIDNotFound, callGetRepositoryByID, unexpected(get, 404, ContractNotFoundMessage)},
+		{ScByIDRedirect, callGetRepositoryByID, unexpected(get, 301, "redirect")},
+		{ScByIDServerError, callGetRepositoryByID, unexpected(get, 500, "")},
+		{ScByIDMalformed, callGetRepositoryByID, unexpected(get, 200, "malformed")},
+		{ScByIDNetwork, callGetRepositoryByID, network(get, false)},
+		{ScByIDNotPositive, callGetRepositoryByID, unexpected(get, 0, "blocked")},
 	}
 }
 
@@ -205,7 +274,7 @@ func RepositoryScenarios() []RepositoryScenario {
 }
 
 // RepositoryContract runs every scenario against the gateway that stage
-// returns for it, then checks that a cancelled context makes both methods
+// returns for it, then checks that a cancelled context makes every method
 // return context.Canceled. Implementations must classify identically.
 func RepositoryContract(t *testing.T, stage func(t *testing.T, sc RepositoryScenario) ports.RepositoryGateway) {
 	t.Helper()
@@ -218,7 +287,8 @@ func RepositoryContract(t *testing.T, stage func(t *testing.T, sc RepositoryScen
 	t.Run("cancelled context", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
-		for m, sc := range map[repoMethod]RepositoryScenario{callGetRepository: ScRepoOK, callSetVisibility: ScChangeOK} {
+		for m, sc := range map[repoMethod]RepositoryScenario{callGetRepository: ScRepoOK, callSetVisibility: ScChangeOK,
+			callDeleteRepository: ScDeleteNoContent, callGetRepositoryByID: ScByIDOK} {
 			if _, err := invokeRepo(ctx, stage(t, sc), m, sc); !errors.Is(err, context.Canceled) {
 				t.Errorf("method %d with a cancelled context: error = %v, want context.Canceled", m, err)
 			}
@@ -228,8 +298,17 @@ func RepositoryContract(t *testing.T, stage func(t *testing.T, sc RepositoryScen
 
 func invokeRepo(ctx context.Context, gw ports.RepositoryGateway, m repoMethod, sc RepositoryScenario) (any, error) {
 	access := ports.NewSecret(ContractAccessToken)
-	if m == callGetRepository {
+	switch m {
+	case callGetRepository:
 		return gw.GetRepository(ctx, access, ContractRepoOwner, ContractRepoName)
+	case callDeleteRepository:
+		return gw.DeleteRepository(ctx, access, ContractRepoOwner, ContractRepoName)
+	case callGetRepositoryByID:
+		id := ContractRepoID
+		if sc == ScByIDNotPositive {
+			id = 0
+		}
+		return gw.GetRepositoryByID(ctx, access, id)
 	}
 	visibility := "public"
 	if sc == ScChangeBadValue {
@@ -247,7 +326,9 @@ func StageRepository(sc RepositoryScenario) *Repository {
 	}
 	get := func(err error) { g.Reads = []RepoReply{{Err: err}} }
 	set := func(err error) { g.Changes = []VisibilityReply{{Err: err}} }
-	const rd, vc = ports.StepRepositoryRead, ports.StepVisibilityChange
+	del := func(err error) { g.Deletions = []DeletionReply{{Err: err}} }
+	byID := func(err error) { g.ReadsByID = []RepoReply{{Err: err}} }
+	const rd, vc, dl = ports.StepRepositoryRead, ports.StepVisibilityChange, ports.StepRepositoryDelete
 	switch sc {
 	case ScRepoOK:
 		g.Reads = []RepoReply{{State: ContractRepoState("private")}}
@@ -303,6 +384,56 @@ func StageRepository(sc RepositoryScenario) *Repository {
 		set(&ports.NetworkError{Step: vc, NotSent: true})
 	case ScChangeBadValue:
 		// No reply scripted: the fake refuses the argument before any request.
+	case ScDeleteNoContent:
+		g.Deletions = []DeletionReply{{Deletion: ports.RepositoryDeletion{Status: 204}}}
+	case ScDeleteOK:
+		g.Deletions = []DeletionReply{{Deletion: ports.RepositoryDeletion{Status: 200}}}
+	case ScDeleteAccepted:
+		g.Deletions = []DeletionReply{{Deletion: ports.RepositoryDeletion{Status: 202}}}
+	case ScDeleteRejected:
+		del(ports.ErrRejected)
+	case ScDeletePrimary:
+		del(&ports.RateLimitError{Step: dl, ResetAt: ContractRateLimitReset})
+	case ScDeleteSecondary:
+		del(&ports.RateLimitError{Step: dl, Secondary: true})
+	case ScDeleteForbidden:
+		del(&ports.ForbiddenError{Step: dl, Detail: text.Sanitize(ContractForbiddenMessage)})
+	case ScDeleteSSO:
+		del(&ports.ForbiddenError{Step: dl, SSO: true, Detail: text.Sanitize(ContractForbiddenMessage)})
+	case ScDeleteNotFound:
+		del(unexpected(dl, 404, ContractNotFoundMessage))
+	case ScDeleteConflict:
+		del(unexpected(dl, 409, ContractDeleteRefusedMessage))
+	case ScDeleteInvalid:
+		del(unexpected(dl, 422, ContractDeleteRefusedMessage))
+	case ScDeleteRedirect:
+		del(unexpected(dl, 307, "redirect not followed"))
+	case ScDeleteServerError:
+		del(unexpected(dl, 500, ""))
+	case ScDeleteNetwork:
+		del(&ports.NetworkError{Step: dl, NotSent: true})
+	case ScDeleteDropped:
+		del(&ports.NetworkError{Step: dl})
+	case ScByIDOK:
+		g.ReadsByID = []RepoReply{{State: ContractRepoState("private")}}
+	case ScByIDRejected:
+		byID(ports.ErrRejected)
+	case ScByIDPrimary:
+		byID(&ports.RateLimitError{Step: rd, ResetAt: ContractRateLimitReset})
+	case ScByIDForbiddenSSO:
+		byID(&ports.ForbiddenError{Step: rd, SSO: true, Detail: text.Sanitize(ContractForbiddenMessage)})
+	case ScByIDNotFound:
+		byID(unexpected(rd, 404, ContractNotFoundMessage))
+	case ScByIDRedirect:
+		byID(unexpected(rd, 301, "redirect not followed"))
+	case ScByIDServerError:
+		byID(unexpected(rd, 500, ""))
+	case ScByIDMalformed:
+		byID(unexpected(rd, 200, "malformed response body"))
+	case ScByIDNetwork:
+		byID(&ports.NetworkError{Step: rd})
+	case ScByIDNotPositive:
+		// No reply scripted: the fake refuses the identifier before any request.
 	default:
 		panic("testfakes: unstaged repository scenario " + string(sc))
 	}
