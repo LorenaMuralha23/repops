@@ -11,3 +11,6 @@
 *.jpg binary
 *.gif binary
 *.jar binary
+
+# Real git stderr fixtures are compared byte for byte (some are not UTF-8)
+internal/adapters/gitcopy/internal/copier/testdata/stderr/* -text
