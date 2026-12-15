@@ -82,8 +82,8 @@ func newShellEnv(t *testing.T) shellEnv {
 func wantArgs(path string) [][]string {
 	return [][]string{
 		{"clone", path, "NEW_FOLDER"},
-		{"-C", path, "push", "NEW_REMOTE_URL", "--all"},
-		{"-C", path, "push", "NEW_REMOTE_URL", "--tags"},
+		{"--git-dir=" + path, "push", "NEW_REMOTE_URL", "--all"},
+		{"--git-dir=" + path, "push", "NEW_REMOTE_URL", "--tags"},
 	}
 }
 
@@ -97,8 +97,18 @@ func flatten(calls [][]string) []string {
 	return all
 }
 
-// commandLines are the three generated commands for a quoted path.
-func commandLines(quoted string) []string { return restoreCommands(quoted) }
+// commandLines are the three generated commands for a path, built the way
+// restoreLines builds them. The path and the --git-dir token must get the same
+// quote kind (D-9: the decision is made on the path).
+func commandLines(t *testing.T, goos, path string) ([]string, quoteKind) {
+	t.Helper()
+	quoted, kind := quotePath(goos, path, sanitizing(path))
+	gitDir, gkind := quoteGitDir(goos, path, sanitizing(path))
+	if kind != gkind {
+		t.Errorf("%q: path kind %d, --git-dir kind %d", path, kind, gkind)
+	}
+	return restoreCommands(quoted, gitDir), kind
+}
 
 // received decodes the helper's output. A line that is not base64 (for
 // example the output of an injected command) is returned as it is, marked.
@@ -173,12 +183,12 @@ func TestRestoreCommandsInPOSIXShell(t *testing.T) {
 	}
 	env := newShellEnv(t)
 	for _, p := range hostilePOSIX() {
-		quoted, kind := quotePath("linux", p, sanitizing(p))
+		lines, kind := commandLines(t, "linux", p)
 		if kind != quotePOSIX {
 			t.Errorf("%q: kind %d, want the POSIX form", p, kind)
 			continue
 		}
-		for i, line := range commandLines(quoted) {
+		for i, line := range lines {
 			t.Run(fmt.Sprintf("%q/%d", p, i), func(t *testing.T) {
 				// From a script file, not "sh -c": on Windows Git's sh parses a
 				// command-line argument itself and collapses a double backslash
@@ -238,12 +248,12 @@ func runPowerShell(t *testing.T, program string, env shellEnv, cases []psCase) {
 	t.Helper()
 	var script []string
 	for i, c := range cases {
-		quoted, kind := quotePath("windows", c.path, sanitizing(c.path))
+		lines, kind := commandLines(t, "windows", c.path)
 		if kind != c.kind {
 			t.Errorf("%q: kind %d, want %d", c.path, kind, c.kind)
 		}
 		script = append(script, fmt.Sprintf("Write-Output 'MARK%d'", i))
-		script = append(script, commandLines(quoted)...)
+		script = append(script, lines...)
 	}
 	file := filepath.Join(filepath.Dir(env.work), "lines.ps1")
 	body := append([]byte{0xef, 0xbb, 0xbf}, []byte(strings.Join(script, "\r\n")+"\r\n")...)
@@ -322,12 +332,12 @@ func TestRestoreCommandsInCmd(t *testing.T) {
 	double, _ := hostileWindows()
 	env := newShellEnv(t)
 	for _, p := range double {
-		quoted, kind := quotePath("windows", p, sanitizing(p))
+		lines, kind := commandLines(t, "windows", p)
 		if kind != quoteWindowsDouble {
 			t.Errorf("%q: kind %d, want the double-quoted form", p, kind)
 			continue
 		}
-		for i, line := range commandLines(quoted) {
+		for i, line := range lines {
 			t.Run(fmt.Sprintf("%q/%d", p, i), func(t *testing.T) {
 				runShell(t, env, cmdCommand(line), wantArgs(p)[i])
 			})

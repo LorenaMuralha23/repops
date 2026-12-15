@@ -108,6 +108,49 @@ func TestQuotePathRefusesAChangedPath(t *testing.T) {
 	}
 }
 
+// D-9: the --git-dir argument is one token; the quote kind is decided on the
+// path and the token is wrapped afterwards (QA-P5-4: never through the
+// absolute-path check of the whole argument).
+func TestQuoteGitDir(t *testing.T) {
+	for _, tc := range []struct {
+		name, goos, path string
+		want             string
+		kind             quoteKind
+	}{
+		{"posix plain", "linux", "/backups/repo", "'--git-dir=/backups/repo'", quotePOSIX},
+		{"posix space", "linux", "/my backups/a b", "'--git-dir=/my backups/a b'", quotePOSIX},
+		{"posix quote", "linux", "/a'b", `'--git-dir=/a'\''b'`, quotePOSIX},
+		{"windows plain", "windows", `C:\backups\repo`, `"--git-dir=C:\backups\repo"`, quoteWindowsDouble},
+		{"windows space", "windows", `C:\my backups\a b`, `"--git-dir=C:\my backups\a b"`, quoteWindowsDouble},
+		{"windows unc", "windows", `\\server\share\a b`, `"--git-dir=\\server\share\a b"`, quoteWindowsDouble},
+		{"windows dollar", "windows", `C:\a$b`, `'--git-dir=C:\a$b'`, quotePowerShell},
+		{"windows percent", "windows", `C:\a%b`, `'--git-dir=C:\a%b'`, quotePowerShell},
+		{"windows dollar and single quote", "windows", `C:\a$'b`, `'--git-dir=C:\a$''b'`, quotePowerShell},
+		{"windows U+2019 with dollar", "windows", `C:\a$` + cp(0x2019) + `b`, `'--git-dir=C:\a$` + cp(0x2019, 0x2019) + `b'`, quotePowerShell},
+		{"windows U+201C", "windows", `C:\a` + cp(0x201c) + `b`, `'--git-dir=C:\a` + cp(0x201c) + `b'`, quotePowerShell},
+		{"windows ascii double quote", "windows", `C:\a"b`, "--git-dir=" + copyPlaceholder, quotePlaceholder},
+		{"windows trailing backslash", "windows", `C:\backups\`, "--git-dir=" + copyPlaceholder, quotePlaceholder},
+		{"posix relative", "linux", "backups/repo", "--git-dir=" + copyPlaceholder, quotePlaceholder},
+		{"posix empty", "linux", "", "--git-dir=" + copyPlaceholder, quotePlaceholder},
+		{"windows option", "windows", "-rf", "--git-dir=" + copyPlaceholder, quotePlaceholder},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, kind := quoteGitDir(tc.goos, tc.path, tc.path)
+			if got != tc.want || kind != tc.kind {
+				t.Errorf("quoteGitDir = %q (kind %d); want %q (kind %d)", got, kind, tc.want, tc.kind)
+			}
+			// The same decision as for the bare path.
+			if _, pk := quotePath(tc.goos, tc.path, tc.path); pk != kind {
+				t.Errorf("kind %d differs from the path's kind %d", kind, pk)
+			}
+		})
+	}
+	// A path that redaction would change is never written, in any form.
+	if got, kind := quoteGitDir("linux", "/a\nb", "/a b"); got != "--git-dir="+copyPlaceholder || kind != quotePlaceholder {
+		t.Errorf("changed path: %q (kind %d)", got, kind)
+	}
+}
+
 func TestIsAbsolutePath(t *testing.T) {
 	for _, tc := range []struct {
 		goos, path string
@@ -135,8 +178,8 @@ func TestRestoreLines(t *testing.T) {
 		lines := strings.Join(restoreLines("linux", []string{"relative/path", "/backups/a b", "/backups/other"}, identity), "\n")
 		for _, want := range []string{
 			"git clone '/backups/a b' NEW_FOLDER",
-			"git -C '/backups/a b' push NEW_REMOTE_URL --all",
-			"git -C '/backups/a b' push NEW_REMOTE_URL --tags",
+			"git '--git-dir=/backups/a b' push NEW_REMOTE_URL --all",
+			"git '--git-dir=/backups/a b' push NEW_REMOTE_URL --tags",
 			"Any copy path listed above can be used in place of the path in these commands.",
 		} {
 			if !strings.Contains(lines, want) {
@@ -151,8 +194,8 @@ func TestRestoreLines(t *testing.T) {
 		lines := strings.Join(restoreLines("windows", []string{`C:\a"b`, `rel`}, sanitizing), "\n")
 		for _, want := range []string{
 			"git clone COPY_PATH NEW_FOLDER",
-			"git -C COPY_PATH push NEW_REMOTE_URL --all",
-			"git -C COPY_PATH push NEW_REMOTE_URL --tags",
+			"git --git-dir=COPY_PATH push NEW_REMOTE_URL --all",
+			"git --git-dir=COPY_PATH push NEW_REMOTE_URL --tags",
 			"COPY_PATH stands for the path of one copy listed above",
 		} {
 			if !strings.Contains(lines, want) {

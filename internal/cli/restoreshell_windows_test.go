@@ -21,12 +21,12 @@ func cmdCommand(line string) *exec.Cmd {
 func TestRestoreCommandInCmdWithDelayedExpansionIsChanged(t *testing.T) {
 	env := newShellEnv(t)
 	path := `C:\backups\x!PATH!y`
-	quoted, kind := quotePath("windows", path, sanitizing(path))
+	lines, kind := commandLines(t, "windows", path)
 	if kind != quoteWindowsDouble {
 		t.Fatalf("kind %d, want the double-quoted form", kind)
 	}
 	c := exec.Command("cmd.exe")
-	c.SysProcAttr = &syscall.SysProcAttr{CmdLine: `cmd.exe /d /v:on /s /c "` + commandLines(quoted)[0] + `"`}
+	c.SysProcAttr = &syscall.SysProcAttr{CmdLine: `cmd.exe /d /v:on /s /c "` + lines[0] + `"`}
 	c.Dir, c.Env = env.work, env.env
 	out, err := c.Output()
 	if err != nil {
