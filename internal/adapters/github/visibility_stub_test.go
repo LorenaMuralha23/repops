@@ -459,6 +459,16 @@ func (s split) SetVisibility(ctx context.Context, a ports.Secret, owner, name, v
 	return s.write.SetVisibility(ctx, a, owner, name, vis)
 }
 
+// GetRepositoryByID reads like GetRepository and DeleteRepository writes like
+// SetVisibility (UC-05 plan §4.2, QA-P5-9); the visibility tests call neither.
+func (s split) GetRepositoryByID(ctx context.Context, a ports.Secret, id int64) (ports.RepoState, error) {
+	return s.read.GetRepositoryByID(ctx, a, id)
+}
+
+func (s split) DeleteRepository(ctx context.Context, a ports.Secret, owner, name string) (ports.RepositoryDeletion, error) {
+	return s.write.DeleteRepository(ctx, a, owner, name)
+}
+
 // matchingRead is a fake gateway whose revalidation matches the snapshot.
 func matchingRead(r model.RepoSnapshot) *testfakes.Repository {
 	return &testfakes.Repository{Reads: []testfakes.RepoReply{{State: ports.RepoState{ID: r.ID, Owner: r.Owner, Name: r.Name,

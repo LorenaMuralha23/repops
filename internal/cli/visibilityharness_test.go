@@ -243,6 +243,32 @@ func (h *harnessRepository) SetVisibility(ctx context.Context, _ ports.Secret, o
 	return ports.VisibilityChange{Status: 200, State: st}, nil
 }
 
+// GetRepositoryByID and DeleteRepository exist because the port has them
+// (UC-05 plan §4.2, QA-P5-9); the visibility command never calls either. The
+// identifier read answers from the same map; the deletion is refused as not
+// sent and changes nothing, so this harness can never delete.
+func (h *harnessRepository) GetRepositoryByID(ctx context.Context, _ ports.Secret, id int64) (ports.RepoState, error) {
+	if err := ctx.Err(); err != nil {
+		return ports.RepoState{}, err
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.reads++
+	for _, st := range h.repos {
+		if id > 0 && st.ID == id {
+			return st, nil
+		}
+	}
+	return ports.RepoState{}, &ports.UnexpectedError{Step: ports.StepRepositoryRead, Status: 404}
+}
+
+func (h *harnessRepository) DeleteRepository(ctx context.Context, _ ports.Secret, _, _ string) (ports.RepositoryDeletion, error) {
+	if err := ctx.Err(); err != nil {
+		return ports.RepositoryDeletion{}, err
+	}
+	return ports.RepositoryDeletion{}, &ports.NetworkError{Step: ports.StepRepositoryDelete, NotSent: true}
+}
+
 // summary writes what the fake GitHub received, after the command returned. A
 // write error is ignored (standard error may be a closed pipe, AC-25 B3).
 func (h *harnessRepository) summary(w io.Writer) {

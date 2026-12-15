@@ -20,12 +20,14 @@ func TestFlag(t *testing.T) { // UC-06 plan §4.2: an absent value is never "fal
 	}
 }
 
-func TestRepositorySteps(t *testing.T) { // UC-04 plan §4.2
-	if StepRepositoryRead.String() != "repository read" || StepVisibilityChange.String() != "visibility change" {
-		t.Errorf("names: %q, %q", StepRepositoryRead, StepVisibilityChange)
+func TestRepositorySteps(t *testing.T) { // UC-04 plan §4.2; UC-05 plan §4.2 (QA-P5-9)
+	if StepRepositoryRead.String() != "repository read" || StepVisibilityChange.String() != "visibility change" ||
+		StepRepositoryDelete.String() != "repository deletion" {
+		t.Errorf("names: %q, %q, %q", StepRepositoryRead, StepVisibilityChange, StepRepositoryDelete)
 	}
 	seen := map[Step]bool{}
-	for _, s := range []Step{StepDeviceCode, StepPoll, StepRefresh, StepValidation, StepListing, StepRepositoryRead, StepVisibilityChange} {
+	for _, s := range []Step{StepDeviceCode, StepPoll, StepRefresh, StepValidation, StepListing, StepRepositoryRead, StepVisibilityChange,
+		StepRepositoryDelete} {
 		if seen[s] || s <= 0 {
 			t.Errorf("step %d is not unique and positive", s)
 		}

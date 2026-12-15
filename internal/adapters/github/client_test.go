@@ -77,7 +77,20 @@ func TestAllowlistRefusesEverythingElse(t *testing.T) { // plan §6, S-16
 		{"GET", "https://api.github.com/user/repos"},
 		{"GET", "https://api.github.com/user?access_token=x"},
 		{"GET", "https://github.com/user"},
-		{"DELETE", "https://api.github.com/repos/o/r"},
+		// Requirement change, not a weakened test: until UC-05 this list had
+		// the row DELETE https://api.github.com/repos/o/r. D-064 (spec S-13)
+		// allows DELETE on exactly /repos/{owner}/{repo} on the API host; that
+		// form is tested as allowed in allowlist_repos_test.go. DELETE stays
+		// refused everywhere else:
+		{"DELETE", "https://api.github.com/user"},
+		{"DELETE", "https://api.github.com/graphql"},
+		{"DELETE", "https://github.com/login/device/code"},
+		{"DELETE", "https://github.com/login/oauth/access_token"},
+		{"DELETE", "https://github.com/repos/o/r"},
+		{"DELETE", "https://api.github.com/repos/o"},
+		{"DELETE", "https://api.github.com/repos/o/r/x"},
+		{"DELETE", "https://api.github.com/repositories/1"},
+		{"delete", "https://api.github.com/repos/o/r"},
 		{"GET", "https://api.github.com/graphql"},
 		{"POST", "https://api.github.com/graphql?query=x"},
 		{"POST", "https://api.github.com/graphql/"},

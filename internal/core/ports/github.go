@@ -133,6 +133,7 @@ const (
 	StepListing
 	StepRepositoryRead
 	StepVisibilityChange
+	StepRepositoryDelete
 )
 
 func (s Step) String() string {
@@ -151,6 +152,8 @@ func (s Step) String() string {
 		return "repository read"
 	case StepVisibilityChange:
 		return "visibility change"
+	case StepRepositoryDelete:
+		return "repository deletion"
 	default:
 		return "GitHub request"
 	}

@@ -81,7 +81,13 @@ func parseRepository(body []byte) (ports.RepoState, bool) {
 // repositoryRequest builds a request for /repos/{owner}/{name}. The segments
 // must already be valid, so no escaping is needed and none is done.
 func (c *Client) repositoryRequest(ctx context.Context, method string, access ports.Secret, owner, name string, body io.Reader) (*http.Request, error) {
-	req, err := http.NewRequestWithContext(ctx, method, c.apiBase+pathRepos+owner+"/"+name, body)
+	return c.apiRequest(ctx, method, access, pathRepos+owner+"/"+name, body)
+}
+
+// apiRequest builds a request for path on the API host with the repository
+// headers. path is built by the adapter from validated parts only.
+func (c *Client) apiRequest(ctx context.Context, method string, access ports.Secret, path string, body io.Reader) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, method, c.apiBase+path, body)
 	if err != nil {
 		return nil, err
 	}
@@ -110,6 +116,33 @@ func (c *Client) GetRepository(ctx context.Context, access ports.Secret, owner, 
 	if err != nil {
 		return ports.RepoState{}, unexpected(step, 0, "could not build the request")
 	}
+	return c.readRepository(ctx, access, req)
+}
+
+// GetRepositoryByID implements ports.RepositoryGateway: GET /repositories/{id}
+// (UC-05 plan §4.2, §4.5). The response is classified and parsed exactly as in
+// GetRepository. An id that is not positive is an UnexpectedError with Status
+// 0, as a blocked request, and nothing is sent.
+func (c *Client) GetRepositoryByID(ctx context.Context, access ports.Secret, id int64) (ports.RepoState, error) {
+	const step = ports.StepRepositoryRead
+	if err := ctx.Err(); err != nil {
+		return ports.RepoState{}, err
+	}
+	if id <= 0 {
+		return ports.RepoState{}, unexpected(step, 0, errBlocked.Error())
+	}
+	req, err := c.apiRequest(ctx, http.MethodGet, access, pathRepositories+strconv.FormatInt(id, 10), nil)
+	if err != nil {
+		return ports.RepoState{}, unexpected(step, 0, "could not build the request")
+	}
+	return c.readRepository(ctx, access, req)
+}
+
+// readRepository sends a repository read and classifies its answer: 200 is a
+// RepoState, 401 a rejection, a rate limit a *ports.RateLimitError, any other
+// 403 a *ports.ForbiddenError, everything else a *ports.UnexpectedError.
+func (c *Client) readRepository(ctx context.Context, access ports.Secret, req *http.Request) (ports.RepoState, error) {
+	const step = ports.StepRepositoryRead
 	r, err := c.send(ctx, step, req)
 	if err != nil {
 		return ports.RepoState{}, err
@@ -199,6 +232,58 @@ func (c *Client) SetVisibility(ctx context.Context, access ports.Secret, owner, 
 			Detail: safeDetail("", changeDetail(r.body), secrets)}
 	default:
 		return ports.VisibilityChange{}, quoted(step, r, "", secrets)
+	}
+}
+
+// DeleteRepository implements ports.RepositoryGateway: one DELETE
+// /repos/{owner}/{name} (UC-05 spec §4.11, S-13, S-14; plan §4.2).
+//
+// Before any request, an owner or name that is not a single path segment is a
+// *ports.NetworkError with NotSent true. The request has no body (http.NoBody,
+// ContentLength 0, GetBody nil) and no idempotency header, so Go's transport
+// never treats it as replayable.
+//
+// A transport failure is typed as in SetVisibility: NotSent is true only when
+// no connection was handed to the request (httptrace GotConn never fired) or
+// the allowlist blocked it; after a connection was obtained the outcome is
+// ambiguous. Any 2xx is a RepositoryDeletion with a nil error, whatever its
+// body; whether it proves the deletion is the caller's decision (S-14: only
+// 204). A redirect (never followed), a rate limit, 401 and any other 403 are
+// classified as in GetRepository; 404, 409, 422, any other 4xx and a 5xx are a
+// *ports.UnexpectedError whose detail is GitHub's message.
+func (c *Client) DeleteRepository(ctx context.Context, access ports.Secret, owner, name string) (ports.RepositoryDeletion, error) {
+	const step = ports.StepRepositoryDelete
+	if err := ctx.Err(); err != nil {
+		return ports.RepositoryDeletion{}, err
+	}
+	if !validSegment(owner) || !validSegment(name) {
+		return ports.RepositoryDeletion{}, &ports.NetworkError{Step: step, NotSent: true}
+	}
+	var gotConn atomic.Bool
+	traced := httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		GotConn: func(httptrace.GotConnInfo) { gotConn.Store(true) },
+	})
+	req, err := c.repositoryRequest(traced, http.MethodDelete, access, owner, name, http.NoBody)
+	if err != nil {
+		return ports.RepositoryDeletion{}, &ports.NetworkError{Step: step, NotSent: true}
+	}
+	r, err := c.sendChange(ctx, step, req, &gotConn)
+	if err != nil {
+		return ports.RepositoryDeletion{}, err
+	}
+	secrets := withBodySecrets([]string{access.Reveal()}, r.body)
+	if err := classifyCommon(step, r, secrets); err != nil {
+		return ports.RepositoryDeletion{}, err
+	}
+	switch {
+	case r.status >= 200 && r.status <= 299:
+		return ports.RepositoryDeletion{Status: r.status}, nil
+	case r.status == http.StatusUnauthorized:
+		return ports.RepositoryDeletion{}, ports.ErrRejected
+	case r.status == http.StatusForbidden:
+		return ports.RepositoryDeletion{}, forbidden(step, r, secrets)
+	default:
+		return ports.RepositoryDeletion{}, quoted(step, r, "", secrets)
 	}
 }
 

@@ -95,9 +95,10 @@ func (s *h2Stub) productionClient(t *testing.T) *Client {
 	return c
 }
 
-// gatewayMethods are all seven gateway methods (AC-17): the five of
-// GitHubGateway and the two of RepositoryGateway. TestGatewayMethodListIsComplete
-// fails when the client gains a method that is not listed here.
+// gatewayMethods are all nine gateway methods (UC-04 AC-17, UC-05 AC-20): the
+// five of GitHubGateway and the four of RepositoryGateway.
+// TestGatewayMethodListIsComplete fails when the client gains a method that is
+// not listed here.
 func gatewayMethods() []struct {
 	name string
 	call func(*Client) error
@@ -121,6 +122,8 @@ func gatewayMethods() []struct {
 			_, err := c.SetVisibility(ctx, tok, "octo-user", "alpha", "public")
 			return err
 		}},
+		{"DeleteRepository", func(c *Client) error { _, err := c.DeleteRepository(ctx, tok, "octo-user", "alpha"); return err }},
+		{"GetRepositoryByID", func(c *Client) error { _, err := c.GetRepositoryByID(ctx, tok, 101); return err }},
 	}
 }
 
@@ -150,8 +153,8 @@ func TestGatewayMethodListIsComplete(t *testing.T) {
 	for i := 0; i < ct.NumMethod(); i++ {
 		client[ct.Method(i).Name] = true
 	}
-	if len(listed) != 7 || !maps.Equal(listed, iface) || !maps.Equal(listed, client) {
-		t.Fatalf("listed %v\ninterfaces %v\nclient %v\nwant the same seven names", listed, iface, client)
+	if len(listed) != 9 || !maps.Equal(listed, iface) || !maps.Equal(listed, client) {
+		t.Fatalf("listed %v\ninterfaces %v\nclient %v\nwant the same nine names", listed, iface, client)
 	}
 }
 

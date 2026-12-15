@@ -16,8 +16,8 @@ import (
 //
 // Errors besides ctx.Err(): ErrRejected (401), *RateLimitError,
 // *ForbiddenError (any other 403, with GitHub's message in Detail),
-// *UnexpectedError (redirects, 404, 422, other 4xx, 5xx, a body over the cap, a
-// malformed GET body) and *NetworkError. None carries a secret, a request URL,
+// *UnexpectedError (redirects, 404, 409, 422, other 4xx, 5xx, a body over the
+// cap, a malformed GET body) and *NetworkError. None carries a secret, a request URL,
 // a header or a raw response body.
 //
 // The Detail of a *ForbiddenError is GitHub's message alone, on purpose: the
@@ -38,6 +38,28 @@ type RepositoryGateway interface {
 	// returned as VisibilityChange with a nil error, whatever its body; the
 	// caller decides whether it proves the change.
 	SetVisibility(ctx context.Context, access Secret, owner, name, visibility string) (VisibilityChange, error)
+	// DeleteRepository sends DELETE /repos/{owner}/{name} with no body and no
+	// idempotency header (UC-05 spec §4.11, S-13). An owner or name that is not
+	// a single path segment is *NetworkError{NotSent: true} before any request.
+	// Any 2xx is returned as RepositoryDeletion with a nil error, whatever its
+	// body; the caller decides whether it proves the deletion (S-14: only 204
+	// does). A transport failure is a *NetworkError whose NotSent is true only
+	// when no connection was obtained or the request was blocked, as for
+	// SetVisibility. Errors use Step StepRepositoryDelete.
+	DeleteRepository(ctx context.Context, access Secret, owner, name string) (RepositoryDeletion, error)
+	// GetRepositoryByID reads one repository with GET /repositories/{id}, the
+	// identifier read of the UC-05 state check (spec §4.11, OQ-4 option (d)).
+	// The response is parsed and classified exactly as in GetRepository, with
+	// Step StepRepositoryRead. An id that is not positive is *UnexpectedError
+	// with Status 0 and no request.
+	GetRepositoryByID(ctx context.Context, access Secret, id int64) (RepoState, error)
+}
+
+// RepositoryDeletion is a 2xx answer to the repository DELETE. Its body is
+// not interpreted.
+type RepositoryDeletion struct {
+	// Status is the HTTP status, 200..299.
+	Status int
 }
 
 // VisibilityChange is a 2xx answer to the visibility PATCH.
