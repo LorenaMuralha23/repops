@@ -1,0 +1,2 @@
+fatal: '$GIT_DIR' too big
+fatal: remote helper 'https' aborted session

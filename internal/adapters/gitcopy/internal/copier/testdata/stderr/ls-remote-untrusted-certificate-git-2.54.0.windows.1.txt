@@ -1,0 +1,1 @@
+fatal: unable to access 'https://127.0.0.1:<port>/alpha.git/': schannel: SEC_E_UNTRUSTED_ROOT (0x80090325) - A cadeia de certificação foi emitida por uma autoridade que não é de confiança.
