@@ -51,7 +51,7 @@ Business rules must not depend on the CLI, and abstractions for features that do
 5. **Serial execution.** No goroutines in the batch executor. Concurrency is not needed (GitHub asks for serial requests), and serial execution keeps the crash handler effective (ADR-0008).
 6. **Cancellation** (QA-A06). Signals set a cancellation flag that the executor checks before each step. A change request already sent is **not** cancelled: it runs on a context detached from the signal (`context.WithoutCancel` plus its own timeout), so it finishes or times out, and then the batch stops. A running `git` copy *is* terminated, because no remote state changes during a copy.
 
-   *Amendment (D-069 (1), 2026-12-16; **Implemented** in UC-05 slice 8, awaiting QA validation):* on Windows, `cmd/repops` starts by assigning the RepOps process to a kill-on-close job object (`cli.KillChildrenOnExit`, best effort), so that a git process RepOps started is ended by the system when RepOps ends, however it ends, a hard kill included ([ADR-0006](0006-local-copy-system-git.md) item 8).
+   *Amendment (D-069 (1), 2026-12-16; **Implemented** in UC-05 slice 8, validated by QA offline on Windows only):* on Windows, `cmd/repops` starts by assigning the RepOps process to a kill-on-close job object (`cli.KillChildrenOnExit`, best effort), so that a git process RepOps started is ended by the system when RepOps ends, however it ends, a hard kill included ([ADR-0006](0006-local-copy-system-git.md) item 8).
 7. **`SafeText`** (QA-A08). Renderers in `cli` take `text.SafeText`, never `string`, for any value that comes from GitHub, `git` or the file system. `SafeText` can only be built through the sanitizer.
 
 ## Alternatives Considered
