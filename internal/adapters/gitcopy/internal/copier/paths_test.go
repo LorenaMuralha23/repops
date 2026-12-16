@@ -461,3 +461,35 @@ func TestWindowsDestinationNameIsRefusedBeforeAnythingIsCreated(t *testing.T) {
 		}
 	}
 }
+
+// QA slice 4 opinion 5: the rule of reserved Windows names is written here and in
+// the command (internal/cli cannot import this package). This table is the
+// same, row for row, as reservedNameTable in internal/cli/deleteprompts_test.go
+// (without the superscript names, which only a destination folder can hold,
+// SQ-6); a drift fails one of the two tests.
+func TestReservedNameTableOfTheCommand(t *testing.T) {
+	table := []struct {
+		name     string
+		reserved bool
+	}{
+		{"CON", true}, {"con", true}, {"Con", true}, {"PRN", true}, {"AUX", true}, {"NUL", true}, {"nul.txt", true},
+		{"COM0", true}, {"com1", true}, {"COM9", true}, {"LPT0", true}, {"lpt1", true}, {"LPT9.txt", true},
+		{"CONIN$", true}, {"conout$", true}, {"CON .txt", true}, {"aux  .a.b", true}, {"com1.tar.gz", true},
+		{"COM10", false}, {"CON1", false}, {"COMX", false}, {"LPT", false}, {"COM", false}, {"console", false},
+		{"conin", false}, {"nul0", false}, {"xcon", false}, {"con-x", false}, {".con", false}, {"", false},
+		{"a.con", false}, {"K", false},
+		{string(rune(0x212a)), false}, {"AU" + string(rune(0x17f)), false}, {"nu" + string(rune(0x17f)) + "l", false},
+	}
+	for _, c := range table {
+		if got := isReservedWindowsName(c.name); got != c.reserved {
+			t.Errorf("isReservedWindowsName(%q) = %v, want %v", c.name, got, c.reserved)
+		}
+	}
+}
+
+// The limit is the one constant of the core, shared with the command's check.
+func TestPathLimitIsTheSharedConstant(t *testing.T) {
+	if windowsPathLimit != ports.WindowsPathLimit {
+		t.Fatalf("windowsPathLimit %d is not ports.WindowsPathLimit %d", windowsPathLimit, ports.WindowsPathLimit)
+	}
+}
