@@ -401,14 +401,17 @@ func TestCopyPreCheckBeforeGit(t *testing.T) {
 	}
 }
 
-// Slice 4 ends at the pre-checks: what passes them must fail closed.
-func TestCopyAfterPreChecksFailsClosedInThisSlice(t *testing.T) {
+// A copy that passes the pre-checks but cannot start git fails closed: it is
+// unclassified (never verified), creates no temporary folder, and a done
+// context is interrupted. The reference check never matches without git.
+func TestCopyWithoutGitFailsClosed(t *testing.T) {
 	c := newTestCopier(runtime.GOOS)
 	c.lookPath = func(string) (string, error) { return "", errors.New("no git") }
 	dest := t.TempDir()
-	res := c.Copy(context.Background(), ports.NewSecret("x"), snap("o", "r"), dest, nil)
-	if res.Status != ports.CopyUnclassified {
-		t.Fatalf("status %d", res.Status)
+	called := false
+	res := c.Copy(context.Background(), ports.NewSecret("x"), snap("o", "r"), dest, func(string) { called = true })
+	if res.Status != ports.CopyUnclassified || res.TempFolder != "" || called {
+		t.Fatalf("status %d temp %q announced %v", res.Status, res.TempFolder, called)
 	}
 	if got := listDir(t, dest); len(got) != 0 {
 		t.Fatalf("created %v", got)
@@ -418,7 +421,43 @@ func TestCopyAfterPreChecksFailsClosedInThisSlice(t *testing.T) {
 	if res := c.Copy(ctx, ports.NewSecret("x"), snap("o", "r"), dest, nil); res.Status != ports.CopyInterrupted {
 		t.Fatalf("done context: status %d", res.Status)
 	}
-	if res := c.CheckReferences(context.Background(), ports.NewSecret("x"), snap("o", "r"), dest); res.Status == ports.RefsMatch {
-		t.Fatal("the reference check must never match in this slice")
+	copyPath := filepath.Join(dest, "r")
+	if err := os.Mkdir(copyPath, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	res2 := c.CheckReferences(context.Background(), ports.NewSecret("x"), snap("o", "r"), copyPath)
+	if res2.Status != ports.RefsUnclassified {
+		t.Fatalf("the reference check without git: status %d", res2.Status)
+	}
+}
+
+// QA-S4-7: the adapter does not create a destination whose own name is not
+// valid on Windows (a reserved device name, a trailing dot or space), whatever
+// the command did before. Nothing is created; a root has no such name.
+func TestWindowsDestinationNameIsRefusedBeforeAnythingIsCreated(t *testing.T) {
+	c := newTestCopier("windows")
+	base := t.TempDir()
+	for _, name := range []string{"CON", "con", "NUL", "aux.txt", "COM1", "lpt0", "dest.", "dest ", "x.y."} {
+		dest := base + string(filepath.Separator) + name
+		_, res, ok := c.preChecks(dest, snap("o", "r"), nil)
+		if ok || res.Status != ports.CopyLocalError {
+			t.Errorf("%q: ok=%v res=%+v", name, ok, res)
+		}
+		if got := listDir(t, base); len(got) != 0 {
+			t.Fatalf("%q: created %v", name, got)
+		}
+	}
+	for _, p := range []string{`C:\`, `\server\share`, `C:\dest`, `C:\a.b\dest`, `C:\console`} {
+		if destNameProblem(p) {
+			t.Errorf("%q must be accepted", p)
+		}
+	}
+	// Other systems do not apply the rule (not run on Windows, where it would create a folder named CON).
+	if runtime.GOOS != "windows" {
+		cl := newTestCopier("linux")
+		dest := filepath.Join(base, "CON")
+		if _, _, ok := cl.preChecks(dest, snap("o", "r"), nil); !ok {
+			t.Error("a folder named CON is fine off Windows")
+		}
 	}
 }

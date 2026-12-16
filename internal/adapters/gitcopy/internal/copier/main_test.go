@@ -19,6 +19,8 @@ import (
 //	standin-git      prints "stdout" to standard output and "stderr" to standard
 //	                 error, then sleeps the seconds in "sleep" (if the file exists) and exits with
 //	                 the number in "exit" (default 0)
+//	                 per command (clone, ls-remote, for-each-ref, version): stdout-<command>,
+//	                 stderr-<command>, exit-<command> replace the generic files
 //	                 with a file "spawn" it first starts a grandchild that sleeps 60 s
 //	git-remote-https, standin-askpass
 //	                 write the file "called" next to the program and exit 1
@@ -33,8 +35,24 @@ func TestMain(m *testing.M) {
 		dir := filepath.Dir(exe)
 		switch base {
 		case "standin-git":
-			out, _ := os.ReadFile(filepath.Join(dir, "stdout"))
-			errb, _ := os.ReadFile(filepath.Join(dir, "stderr"))
+			// The command (the first argument that is not --git-dir=...) can
+			// have its own script: stdout-<command>, stderr-<command>,
+			// exit-<command> win over the generic files.
+			key := ""
+			for _, a := range os.Args[1:] {
+				if !strings.HasPrefix(a, "--git-dir=") {
+					key = strings.TrimPrefix(a, "--")
+					break
+				}
+			}
+			pick := func(name string) string {
+				if _, err := os.Stat(filepath.Join(dir, name+"-"+key)); err == nil {
+					return name + "-" + key
+				}
+				return name
+			}
+			out, _ := os.ReadFile(filepath.Join(dir, pick("stdout")))
+			errb, _ := os.ReadFile(filepath.Join(dir, pick("stderr")))
 			fmt.Fprint(os.Stdout, string(out))
 			fmt.Fprint(os.Stderr, string(errb))
 			if _, err := os.Stat(filepath.Join(dir, "spawn")); err == nil {
@@ -42,12 +60,12 @@ func TestMain(m *testing.M) {
 				child := exec.Command(exe, "standin-child")
 				_ = child.Start()
 			}
-			if b, err := os.ReadFile(filepath.Join(dir, "sleep")); err == nil {
+			if b, err := os.ReadFile(filepath.Join(dir, pick("sleep"))); err == nil {
 				secs, _ := strconv.Atoi(strings.TrimSpace(string(b)))
 				time.Sleep(time.Duration(secs) * time.Second)
 			}
 			code := 0
-			if b, err := os.ReadFile(filepath.Join(dir, "exit")); err == nil {
+			if b, err := os.ReadFile(filepath.Join(dir, pick("exit"))); err == nil {
 				code, _ = strconv.Atoi(strings.TrimSpace(string(b)))
 			}
 			os.Exit(code)

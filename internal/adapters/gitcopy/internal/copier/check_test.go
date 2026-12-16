@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/LorenaMuralha23/repops/internal/adapters/gitcopy/internal/copier"
+	"github.com/LorenaMuralha23/repops/internal/core/model"
 	"github.com/LorenaMuralha23/repops/internal/core/ports"
 )
 
@@ -299,5 +300,43 @@ func TestCheckGitDoneContextBeatsLookupError(t *testing.T) {
 	cancel()
 	if err := c.CheckGit(ctx); !errors.Is(err, context.Canceled) || errors.Is(err, ports.ErrGitMissing) {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// Q64 pinned (slice 4 carry-forward): an interrupt DURING Copy's own git check
+// is "interrupted", never "git could not be run" (unclassified), and the same
+// for CheckReferences. Nothing is created and no temporary folder is announced.
+func TestInterruptDuringCopysGitCheckIsInterrupted(t *testing.T) {
+	path := standinGit(t, "git version 2.40.0\n", "", 0, 20)
+	c := checkerWith(t, path)
+	dest := t.TempDir()
+	announced := false
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		time.Sleep(500 * time.Millisecond)
+		cancel()
+	}()
+	res := c.Copy(ctx, ports.NewSecret("FAKE-SENTINEL-0123456789abcdef"), model.RepoSnapshot{ID: 1, Owner: "o", Name: "r"}, dest,
+		func(string) { announced = true })
+	if res.Status != ports.CopyInterrupted || res.TempFolder != "" || announced {
+		t.Fatalf("Copy: %+v announced %v", res, announced)
+	}
+	if des, _ := os.ReadDir(dest); len(des) != 0 {
+		t.Fatalf("created %v", des)
+	}
+	// The same for the reference check, with a copy folder that passes its checks.
+	c2 := checkerWith(t, standinGit(t, "git version 2.40.0\n", "", 0, 20))
+	copyDir := filepath.Join(t.TempDir(), "r")
+	if err := os.Mkdir(copyDir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	go func() {
+		time.Sleep(500 * time.Millisecond)
+		cancel2()
+	}()
+	ref := c2.CheckReferences(ctx2, ports.NewSecret("FAKE-SENTINEL-0123456789abcdef"), model.RepoSnapshot{ID: 1, Owner: "o", Name: "r"}, copyDir)
+	if ref.Status != ports.RefsInterrupted {
+		t.Fatalf("CheckReferences: %+v", ref)
 	}
 }

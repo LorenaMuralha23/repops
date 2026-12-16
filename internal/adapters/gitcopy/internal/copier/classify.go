@@ -46,8 +46,12 @@ var (
 	// localized Windows text (step zero Z-3, QA-Z5-6); "Empty reply from
 	// server" is D-066 (git 2.54.0.windows.1, step zero Z-6).
 	networkPatterns = []string{"Could not resolve host", "Failed to connect", "Connection timed out",
-		"Operation timed out", "Operation too slow", "Empty reply from server", "SSL",
+		"Operation timed out", "Operation too slow", "Empty reply from server",
 		"schannel:", "early EOF"}
+	// "SSL" counts only as git or curl print it ("SSL certificate problem",
+	// "SSL_ERROR_SYSCALL", "OpenSSL SSL_read", "error:...:SSL routines"), not as
+	// a bare word that a reference name in a warning could be (QA-S4-5).
+	sslPattern      = regexp.MustCompile(`\bSSL[ _:]`)
 	networkNoStatus = []string{"RPC failed", "the remote end hung up unexpectedly"}
 
 	quotedPart = regexp.MustCompile(`'[^']*'`)
@@ -58,18 +62,35 @@ var (
 // matched. paths are the temporary and destination folders for the local
 // patterns that need a path. secrets are redacted from the detail.
 func classify(stderr []byte, paths []string, goos string, secrets []string) classification {
-	var lines, nonEmpty []string
-	for _, l := range strings.Split(string(stderr), "\n") {
-		l = strings.TrimSuffix(l, "\r")
-		if strings.TrimSpace(l) == "" {
-			continue
-		}
-		nonEmpty = append(nonEmpty, l)
-		if !strings.HasPrefix(l, "remote:") {
-			lines = append(lines, l)
+	lines, nonEmpty := splitStderr(stderr)
+	return classification{class: classOf(lines, paths, goos), detail: detailOf(nonEmpty, secrets)}
+}
+
+// serverText reports whether a segment starts text that the server supplied:
+// the sideband "remote:" lines and the ERR packet "fatal: remote error: ...".
+func serverText(seg string) bool {
+	return strings.HasPrefix(seg, "remote:") || strings.HasPrefix(seg, "fatal: remote error:")
+}
+
+// splitStderr splits standard error into the lines that may be matched and all
+// non-empty segments (for the detail). A CR ends a segment as well as an LF
+// (QA-S4-5), and a line that starts as server text is server text up to its
+// LF, so a CR inside it cannot start a segment that reads as git's own.
+func splitStderr(stderr []byte) (lines, nonEmpty []string) {
+	for _, phys := range strings.Split(string(stderr), "\n") {
+		segs := strings.Split(phys, "\r")
+		server := serverText(segs[0])
+		for _, s := range segs {
+			if strings.TrimSpace(s) == "" {
+				continue
+			}
+			nonEmpty = append(nonEmpty, s)
+			if !server && !serverText(s) {
+				lines = append(lines, s)
+			}
 		}
 	}
-	return classification{class: classOf(lines, paths, goos), detail: detailOf(nonEmpty, secrets)}
+	return lines, nonEmpty
 }
 
 func classOf(lines, paths []string, goos string) failClass {
@@ -108,6 +129,9 @@ func classOf(lines, paths []string, goos string) failClass {
 	}
 	for _, l := range lines {
 		bare := quotedPart.ReplaceAllString(l, "")
+		if sslPattern.MatchString(bare) {
+			return classNetwork
+		}
 		for _, p := range networkPatterns {
 			if strings.Contains(bare, p) {
 				return classNetwork

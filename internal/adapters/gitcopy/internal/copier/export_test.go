@@ -120,3 +120,35 @@ func MakeStandin(tb testing.TB, dir, name string, files map[string]string) strin
 
 // SetVersionTimeout replaces the 30 s timeout of "git --version".
 func (c *Copier) SetVersionTimeout(d time.Duration) { c.versionTimeout = d }
+
+// SetHook sets the seam Copy calls at the named points: "before-verify" and
+// "after-verify" (the path is the temporary folder), "before-remove", "before-rename" and
+// "after-rename" (the path is the target).
+func (c *Copier) SetHook(f func(point, path string)) { c.hook = f }
+
+// SetRefCap replaces the 64 MiB cap of a reference list (plan §9.8: a list over
+// the real cap is impractical on disk).
+func (c *Copier) SetRefCap(n int64) { c.refCap = n }
+
+// SetGit sets the resolved git path directly (a stand-in) and marks the check
+// done, so Copy and CheckReferences start exactly that program.
+func (c *Copier) SetGit(path string) {
+	c.mu.Lock()
+	c.git = path
+	c.mu.Unlock()
+}
+
+// RenameNoReplace and RemoveEmptyDir expose the per-OS functions of plan §5.5
+// step 7 to the external tests.
+func RenameNoReplace(from, to string) error { return renameNoReplace(from, to) }
+func RemoveEmptyDir(path string) error      { return removeEmptyDir(path) }
+
+// ParseRefList exposes the strict grammar; it returns the references, the hash
+// length and whether the list was accepted.
+func ParseRefList(out []byte, sep byte, skipPeeled bool) (map[string]string, int, bool) {
+	l, err := parseRefList(out, sep, skipPeeled)
+	return l.refs, l.hashLen, err == nil
+}
+
+// SetListTimeouts replaces the overall limits of ls-remote and for-each-ref.
+func (c *Copier) SetListTimeouts(ls, fe time.Duration) { c.lsTimeout, c.feTimeout = ls, fe }

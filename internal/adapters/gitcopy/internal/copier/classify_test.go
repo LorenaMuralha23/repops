@@ -32,6 +32,8 @@ func TestClassifierOnRecordedFixtures(t *testing.T) {
 		"401-always":                  classUnauthorized,
 		"401-wrong-token":             classUnauthorized,
 		"403-text-plain":              classForbidden,
+		"403-on-upload-pack":          classForbidden, // an HTTP 403 on the pack POST, QA-Z5-10
+		"stall-too-slow":              classNetwork,   // git's low-speed abort, curl 28, QA-Z5-10
 		"404":                         classNotFound,
 		"500":                         classUnclassified,
 		"closed-connection-info-refs": classNetwork, // "Empty reply from server", D-066
@@ -169,5 +171,45 @@ func TestClassifierDetail(t *testing.T) {
 	d = classify([]byte("schannel: \xe7\xe3o\n"), nil, "windows", nil).detail.String()
 	if !strings.Contains(d, "schannel:") || !strings.ContainsRune(d, 0xfffd) {
 		t.Errorf("detail = %q", d)
+	}
+}
+
+// QA-S4-5: server-supplied text must not choose the class. A CR ends a segment
+// as well as an LF; a line that starts as server text ("remote:" or the ERR
+// packet "fatal: remote error:") stays server text up to its LF, whatever a CR
+// inside it says; a bare "SSL" in an unquoted reference name is not a network
+// cause. Every case fails closed (unclassified) or keeps git's own class.
+func TestClassifierHardening(t *testing.T) {
+	gitVersionForLog(t)
+	for _, tc := range []struct {
+		name   string
+		stderr string
+		want   failClass
+	}{
+		{"server text after a CR in a remote line", "remote: hello\rfatal: could not read Username for 'x': terminal prompts disabled\n", classUnclassified},
+		{"server text after a CR in an ERR packet line", "fatal: remote error: oops\rfatal: unable to access 'u': The requested URL returned error: 403\n", classUnclassified},
+		{"ERR packet text alone", "fatal: remote error: returned error: 401\n", classUnclassified},
+		{"ERR packet text with a network cause", "fatal: remote error: Could not resolve host: x\n", classUnclassified},
+		{"git's own line after a CR", "Receiving objects: 50%\rfatal: unable to access 'u': Could not resolve host: x\n", classNetwork},
+		{"git's own line before a CR", "fatal: unable to access 'u': Could not resolve host: x\rmore\n", classNetwork},
+		{"a remote segment after a CR is server text", "error: x\rremote: returned error: 401\n", classUnclassified},
+		{"bare SSL in an unquoted reference name", "warning: ignoring broken ref refs/heads/SSL\n", classUnclassified},
+		{"SSL as the last word", "warning: ref SSL\n", classUnclassified},
+		{"SSL certificate problem", "fatal: unable to access 'u': SSL certificate problem: x\n", classNetwork},
+		{"SSL_ERROR_SYSCALL", "fatal: unable to access 'u': OpenSSL SSL_connect: SSL_ERROR_SYSCALL in connection to x:443\n", classNetwork},
+		{"SSL routines", "error:0A000126:SSL routines::unexpected eof while reading\n", classNetwork},
+		{"SSL connect error", "fatal: SSL connect error\n", classNetwork},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := classify([]byte(tc.stderr), nil, "linux", nil).class; got != tc.want {
+				t.Errorf("class %d, want %d", got, tc.want)
+			}
+		})
+	}
+	// The CR splits the detail too, and the sentinel is redacted in every part.
+	const tok = "FAKE-SENTINEL-0123456789abcdef"
+	d := classify([]byte("a\rb "+tok+"\rc\n"), nil, "linux", []string{tok}).detail.String()
+	if strings.Contains(d, tok) || !strings.Contains(d, "[REDACTED]") {
+		t.Errorf("detail %q", d)
 	}
 }

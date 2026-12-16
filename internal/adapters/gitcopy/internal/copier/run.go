@@ -204,7 +204,10 @@ func (c *Copier) run(ctx context.Context, s runSpec) runResult {
 		res.launchErr = sr.err
 		res.ctxDone = ctx.Err() != nil
 		c.observe(cmd, iso, s)
-		_ = iso.remove()
+		// The same bounded retry as after a normal run (QA-S4-1, slice 4 carry-forward).
+		if !removeWithRetry(iso) {
+			res.isoLeft = iso.dir
+		}
 		return res
 	}
 	res.started = true
