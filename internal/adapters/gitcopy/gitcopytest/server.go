@@ -43,6 +43,10 @@ type Mode struct {
 	// Redirect is the repository path of a 301 answer, with a trailing slash;
 	// the rest of the request path is kept. Empty means "/alpha.git/".
 	Redirect string
+	// PackStatus, if not zero, answers the upload-pack POST (and only it) with
+	// that status after the reference advertisement was served normally: a
+	// failure in the middle of a clone (403 gets the text/plain body).
+	PackStatus int
 	// Close drops the connection without any response.
 	Close bool
 	// ThrottleChunk and ThrottleDelay write the response of the pack request in
@@ -327,8 +331,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// The backend must never see the credential: net/http/cgi would pass the
 	// header on as HTTP_AUTHORIZATION.
 	r.Header.Del("Authorization")
+	// Two layouts: /<name>.git/... (flat) and /<owner>/<name>.git/... (the
+	// production URL shape). The scripted modes are keyed by <name> in both.
 	path := strings.TrimPrefix(r.URL.Path, "/")
-	repoDir, rest, _ := strings.Cut(path, "/")
+	first, after, _ := strings.Cut(path, "/")
+	repoDir, rest, prefix := first, after, ""
+	if !strings.HasSuffix(first, ".git") {
+		prefix = first + "/"
+		repoDir, rest, _ = strings.Cut(after, "/")
+	}
 	repo := strings.TrimSuffix(repoDir, ".git")
 	isPack := r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/git-upload-pack")
 	isRefs := r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/info/refs") &&
@@ -366,7 +377,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case m.Status == http.StatusMovedPermanently:
 		target := m.Redirect
 		if target == "" {
-			target = "/alpha.git/"
+			target = "/" + prefix + "alpha.git/"
 		}
 		http.Redirect(w, r, target+rest+"?"+r.URL.RawQuery, http.StatusMovedPermanently)
 		return
@@ -391,6 +402,17 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	flusher, _ := w.(http.Flusher)
 	o := &out{w: w, flusher: flusher, done: r.Context().Done(), quit: s.quit}
+	if isPack && m.PackStatus != 0 {
+		_, _ = io.Copy(io.Discard, r.Body)
+		if m.PackStatus == http.StatusForbidden {
+			w.Header().Set("Content-Type", "text/plain")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = io.WriteString(w, "Permission denied\n")
+			return
+		}
+		http.Error(w, http.StatusText(m.PackStatus), m.PackStatus)
+		return
+	}
 	if isPack {
 		if m.QuietBeforePack > 0 || m.Block != nil {
 			// Read the body first, so a client that goes away is noticed.

@@ -378,3 +378,40 @@ func TestStallModeEndsWithGitsLowSpeedAbort(t *testing.T) {
 		t.Errorf("took %s", d)
 	}
 }
+
+// The owner layout of the production URL shape, /<owner>/<name>.git/..., is
+// served from <root>/<owner>/<name>.git, and the scripted modes are keyed by
+// <name>; PackStatus fails the upload-pack POST only, after the reference
+// advertisement was served (a failure in the middle of a clone).
+func TestOwnerLayoutAndPackStatus(t *testing.T) {
+	flat := seed(t)
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "o"), 0o777); err != nil {
+		t.Fatal(err)
+	}
+	mustGit(t, filepath.Join(root, "o"), "clone", "--quiet", "--bare", filepath.Join(flat, "alpha.git"), "alpha.git")
+	s := start(t, root, ServerOptions{Modes: map[string]Mode{
+		"alpha": {PackStatus: 403}, "gone": {Status: 404}, "moved": {Status: 301},
+	}})
+	if r := s.get(t, "/o/alpha.git/info/refs?service=git-upload-pack", true); r.StatusCode != 200 {
+		t.Fatalf("owner layout advertisement: %d", r.StatusCode)
+	}
+	if r := s.get(t, "/o/gone.git/info/refs?service=git-upload-pack", true); r.StatusCode != 404 {
+		t.Errorf("mode keyed by the repository name: %d", r.StatusCode)
+	}
+	if r := s.get(t, "/o/moved.git/info/refs?service=git-upload-pack", true); r.StatusCode != 301 ||
+		!strings.HasPrefix(r.Header.Get("Location"), "/o/alpha.git/") {
+		t.Errorf("default redirect keeps the owner: %d %q", r.StatusCode, r.Header.Get("Location"))
+	}
+	req, _ := http.NewRequest(http.MethodPost, s.URL()+"/o/alpha.git/git-upload-pack", strings.NewReader("0000"))
+	req.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte("x-access-token:"+s.Token())))
+	resp, err := s.client(t).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != 403 || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/plain") || !strings.Contains(string(body), "Permission denied") {
+		t.Errorf("POST: %d %q", resp.StatusCode, body)
+	}
+}

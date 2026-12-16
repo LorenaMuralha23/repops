@@ -96,6 +96,17 @@ func nameProblem(owner, name, goos string) bool {
 	return false
 }
 
+// destNameProblem: on Windows the last segment of the destination is a
+// reserved device name (by the same rule as repository names) or ends in a dot
+// or a space. A drive or share root has no such segment.
+func destNameProblem(dest string) bool {
+	last := dest[strings.LastIndexAny(dest, `\/`)+1:]
+	if last == "" {
+		return false
+	}
+	return isReservedWindowsName(last) || strings.HasSuffix(last, ".") || strings.HasSuffix(last, " ")
+}
+
 // entryKind is the type of an existing path, decided by an allowlist of two
 // types (QA-P5-8): anything else is entryOther and is never followed.
 type entryKind int
@@ -174,6 +185,13 @@ func (c *Copier) preChecks(dest string, r model.RepoSnapshot, onTempFolder func(
 	}
 	if c.goos == "windows" && len(p.temp) > windowsPathLimit {
 		return copyPaths{}, preCheck(ports.PreCheckPathTooLong), false
+	}
+
+	// Defense in depth for the destination's own name (QA-S4-7): the command
+	// refuses these before it asks for a copy, and the adapter must not create
+	// them either. Nothing is touched.
+	if c.goos == "windows" && destNameProblem(dest) {
+		return copyPaths{}, localError("destination folder name is not valid on Windows"), false
 	}
 
 	// Step 2: the destination. Only its last level may be created.

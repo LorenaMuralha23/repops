@@ -6,14 +6,11 @@
 package copier
 
 import (
-	"context"
 	"runtime"
 	"sync"
 	"time"
 
-	"github.com/LorenaMuralha23/repops/internal/core/model"
 	"github.com/LorenaMuralha23/repops/internal/core/ports"
-	"github.com/LorenaMuralha23/repops/internal/core/text"
 )
 
 // Production values (plan §5.1, D-5).
@@ -56,8 +53,12 @@ type Copier struct {
 	goos           string
 	lookPath       func(file string) (string, error)
 	observer       func(runInfo)
-	forceFail      string        // a startTree failure stage to force, see run_windows.go
-	versionTimeout time.Duration // the timeout of "git --version"
+	forceFail      string                          // a startTree failure stage to force, see run_windows.go
+	versionTimeout time.Duration                   // the timeout of "git --version"
+	refCap         int64                           // bytes of a reference list; over it is a failure (plan §5.4)
+	lsTimeout      time.Duration                   // the overall limit of ls-remote (plan §5.4)
+	feTimeout      time.Duration                   // the overall limit of for-each-ref
+	hook           func(point string, path string) // test seam: called at named points of Copy, nil in production
 
 	mu  sync.Mutex
 	git string // the resolved absolute path of git, set by the first successful check
@@ -81,42 +82,6 @@ func New(o Options) *Copier {
 	}
 	// git takes whole seconds, and 0 disables its stall abort: round up (QA-S4-4).
 	o.LowSpeedTime = (o.LowSpeedTime + time.Second - 1) / time.Second * time.Second
-	return &Copier{opts: o, goos: runtime.GOOS, lookPath: lookPathGit, versionTimeout: cmdVersion.timeout()}
-}
-
-// Copy does the name and entry pre-checks (plan §5.5 steps 1 to 3), which start
-// no git process and create nothing but the last level of the destination.
-// Steps 4 to 7 (clone, verify, rename) arrive with slice 5; until then a copy
-// that passes the pre-checks ends as an unclassified failure, which the
-// executor never treats as a verified copy, so nothing is deleted.
-func (c *Copier) Copy(ctx context.Context, access ports.Secret, r model.RepoSnapshot, folder string,
-	onTempFolder func(path string)) ports.CopyResult {
-	if ctx.Err() != nil {
-		return ports.CopyResult{Status: ports.CopyInterrupted}
-	}
-	_, res, ok := c.preChecks(folder, r, onTempFolder)
-	if !ok {
-		return res
-	}
-	if ctx.Err() != nil {
-		return ports.CopyResult{Status: ports.CopyInterrupted}
-	}
-	if err := c.CheckGit(ctx); err != nil {
-		if ctx.Err() != nil {
-			return ports.CopyResult{Status: ports.CopyInterrupted}
-		}
-		return ports.CopyResult{Status: ports.CopyUnclassified, Text: text.Sanitize("git could not be run")}
-	}
-	return ports.CopyResult{Status: ports.CopyUnclassified,
-		Text: text.Sanitize("unclassified git failure: the copy steps are not available in this build")}
-}
-
-// CheckReferences arrives with slice 5; until then it never reports a match.
-func (c *Copier) CheckReferences(ctx context.Context, access ports.Secret, r model.RepoSnapshot,
-	copyPath string) ports.RefResult {
-	if ctx.Err() != nil {
-		return ports.RefResult{Status: ports.RefsInterrupted}
-	}
-	return ports.RefResult{Status: ports.RefsUnclassified,
-		Text: text.Sanitize("unclassified git failure: the reference check is not available in this build")}
+	return &Copier{opts: o, goos: runtime.GOOS, lookPath: lookPathGit, versionTimeout: cmdVersion.timeout(),
+		refCap: refListCap, lsTimeout: cmdLsRemote.timeout(), feTimeout: cmdForEachRef.timeout()}
 }
