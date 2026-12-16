@@ -17,8 +17,9 @@ const (
 	// tempSuffix marks the temporary folder of a copy in progress (ADR-0006 item 6).
 	tempSuffix = ".repops-incomplete"
 	// windowsPathLimit is the longest temporary path, in UTF-8 bytes, that git
-	// for Windows accepts (ADR-0006 PoC-3 outcome (c), D-034, D-035).
-	windowsPathLimit = 220
+	// for Windows accepts (ADR-0006 PoC-3 outcome (c), D-034, D-035). It is the
+	// constant the command's folder check uses too.
+	windowsPathLimit = ports.WindowsPathLimit
 )
 
 // copyPaths are the paths of one copy.

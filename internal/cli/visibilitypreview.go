@@ -161,21 +161,20 @@ func writeWarnings(b *strings.Builder, title string, statements []string) {
 	}
 }
 
+// visibilityDialog is the text of the shared endings for this command
+// (dialog.go, UC-05 plan §3.10).
+var visibilityDialog = dialog{name: visibilityName, cancelMsg: msgVisibilityCancelled,
+	terminalFailMsg: msgVisibilityTerminalFail}
+
 // cancelled prints the cancel message and returns ExitCancelled. Every
 // ending that does not start the batch discards pending input once more, so
 // the rest of a paste is not left for the shell (plan §3.3, A-2).
-func cancelled(p *prompter, stderr io.Writer) int {
-	discard(p.t)
-	printFailure(stderr, visibilityName, []string{msgVisibilityCancelled})
-	return ExitCancelled
-}
+func cancelled(p *prompter, stderr io.Writer) int { return visibilityDialog.cancelled(p, stderr) }
 
 // terminalFailed is a read or write failure before the confirmation: short
 // catalogue text, never the error, exit 1.
 func terminalFailed(p *prompter, stderr io.Writer) int {
-	discard(p.t)
-	printFailure(stderr, visibilityName, []string{msgVisibilityTerminalFail, msgSelectTerminalTodo})
-	return ExitFailure
+	return visibilityDialog.terminalFailed(p, stderr)
 }
 
 // parseTarget reads a typed target: public or private, ASCII case-insensitive,
@@ -237,25 +236,7 @@ func askTarget(ctx context.Context, p *prompter, stderr io.Writer) (target plan.
 // with the answer, before Confirm. A read or write failure is exit 1. When ok
 // is true nothing else is done here: the caller starts the batch at once.
 func askConfirmation(ctx context.Context, p *prompter, pv plan.Preview, stderr io.Writer) (conf plan.Confirmed, code int, ok bool) {
-	if ctx.Err() != nil {
-		return plan.Confirmed{}, cancelled(p, stderr), false
-	}
-	line, kind := p.ask(ctx, confirmPrompt(pv))
-	switch kind {
-	case answered:
-	case failed:
-		return plan.Confirmed{}, terminalFailed(p, stderr), false
-	default: // tooLong, endOfInput, interrupted
-		return plan.Confirmed{}, cancelled(p, stderr), false
-	}
-	if ctx.Err() != nil {
-		return plan.Confirmed{}, cancelled(p, stderr), false
-	}
-	conf, accepted := pv.Confirm(line)
-	if !accepted {
-		return plan.Confirmed{}, cancelled(p, stderr), false
-	}
-	return conf, ExitSuccess, true
+	return visibilityDialog.askConfirmation(ctx, p, confirmPrompt(pv), pv, stderr)
 }
 
 // previewChange shows the preview and asks for the confirmation (steps 8 and
