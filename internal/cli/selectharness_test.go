@@ -71,6 +71,21 @@ func TestMain(m *testing.M) {
 	if os.Getenv(argvHelperEnv) == "1" {
 		os.Exit(runArgvHelper())
 	}
+	// UC-05 slice 8: the stand-in git of the self-job tests (recognized by the
+	// executable's name, the copier's environment is an allowlist), the stand-in
+	// parent, the delete child and the delete harness.
+	if isStandinGit() {
+		os.Exit(runStandinGit())
+	}
+	if spec, ok := os.LookupEnv(procjobParentEnv); ok {
+		os.Exit(runProcjobParent(spec))
+	}
+	if scenario, ok := os.LookupEnv(delChildEnv); ok {
+		os.Exit(runDeleteChild(scenario))
+	}
+	if os.Getenv(delHarnessEnv) == "1" {
+		os.Exit(runDeleteHarness())
+	}
 	if scenario, ok := os.LookupEnv(batchChildEnv); ok {
 		os.Exit(runBatchChild(scenario))
 	}
@@ -389,7 +404,7 @@ func (l *lockedBuffer) String() string {
 
 // selfCommand prepares this test binary as a child process: -test.run set
 // to run, working directory dir, the parent's environment without any
-// REPOPS_SELECT_ or REPOPS_VISIBILITY_ variable, plus env.
+// REPOPS_SELECT_, REPOPS_VISIBILITY_, REPOPS_DELETE_ or REPOPS_PROCJOB_ variable, plus env.
 func selfCommand(t *testing.T, run, dir string, env ...string) *exec.Cmd {
 	t.Helper()
 	exe, err := os.Executable()
@@ -399,7 +414,8 @@ func selfCommand(t *testing.T, run, dir string, env ...string) *exec.Cmd {
 	cmd := exec.Command(exe, "-test.run=^"+run+"$")
 	cmd.Dir = dir
 	for _, kv := range os.Environ() {
-		if up := strings.ToUpper(kv); !strings.HasPrefix(up, "REPOPS_SELECT_") && !strings.HasPrefix(up, "REPOPS_VISIBILITY_") {
+		if up := strings.ToUpper(kv); !strings.HasPrefix(up, "REPOPS_SELECT_") && !strings.HasPrefix(up, "REPOPS_VISIBILITY_") &&
+			!strings.HasPrefix(up, "REPOPS_DELETE_") && !strings.HasPrefix(up, "REPOPS_PROCJOB_") {
 			cmd.Env = append(cmd.Env, kv)
 		}
 	}

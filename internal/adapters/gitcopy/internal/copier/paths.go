@@ -71,6 +71,19 @@ func validSegment(s string) bool {
 func isReservedWindowsName(seg string) bool {
 	base, _, _ := strings.Cut(seg, ".")
 	base = strings.TrimRight(base, " ")
+	// COM and LPT followed by a superscript one, two or three (U+00B9, U+00B2,
+	// U+00B3) are reserved too (Microsoft's "Naming Files, Paths, and
+	// Namespaces"; SQ-6, D-065, QA-S6-6). A repository name is ASCII only, so
+	// only a destination folder can hold them.
+	if len(base) > 3 && isASCII(base[:3]) {
+		if up := strings.ToUpper(base[:3]); up == "COM" || up == "LPT" {
+			for _, sup := range superscriptDigits {
+				if base[3:] == sup {
+					return true
+				}
+			}
+		}
+	}
 	if !isASCII(base) {
 		return false // strings.ToUpper would fold some non-ASCII letters to ASCII
 	}
@@ -85,6 +98,10 @@ func isReservedWindowsName(seg string) bool {
 	return false
 }
 
+// superscriptDigits are the superscript one, two and three (U+00B9, U+00B2,
+// U+00B3), written from code points.
+var superscriptDigits = [...]string{string(rune(0x00b9)), string(rune(0x00b2)), string(rune(0x00b3))}
+
 // nameProblem reports whether the copier refuses owner and name before it
 // touches anything (plan §5.5 step 1, first part).
 func nameProblem(owner, name, goos string) bool {
@@ -97,15 +114,22 @@ func nameProblem(owner, name, goos string) bool {
 	return false
 }
 
-// destNameProblem: on Windows the last segment of the destination is a
-// reserved device name (by the same rule as repository names) or ends in a dot
-// or a space. A drive or share root has no such segment.
+// destNameProblem: on Windows a segment of the destination, after the volume
+// (a drive or a share), is a reserved device name (by the same rule as
+// repository names, superscript names included) or ends in a dot or a space.
+// Every segment is checked, not only the last one, as the command does
+// (QA-S6-6, QA-S7-5). A drive or share root has no such segment.
 func destNameProblem(dest string) bool {
-	last := dest[strings.LastIndexAny(dest, `\/`)+1:]
-	if last == "" {
-		return false
+	rest := strings.TrimPrefix(dest, filepath.VolumeName(dest))
+	for _, seg := range strings.FieldsFunc(rest, func(r rune) bool { return r == '\\' || r == '/' }) {
+		if seg == "." || seg == ".." {
+			continue
+		}
+		if isReservedWindowsName(seg) || strings.HasSuffix(seg, ".") || strings.HasSuffix(seg, " ") {
+			return true
+		}
 	}
-	return isReservedWindowsName(last) || strings.HasSuffix(last, ".") || strings.HasSuffix(last, " ")
+	return false
 }
 
 // entryKind is the type of an existing path, decided by an allowlist of two

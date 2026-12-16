@@ -1,6 +1,9 @@
 package main
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"runtime"
 	"testing"
 
@@ -49,4 +52,37 @@ func TestProductionDepsUseOneProductionCopierForCopyAndGit(t *testing.T) {
 	if _, ok := d.Copier.(*gitcopy.Copier); !ok {
 		t.Fatalf("Copier is %T, want *gitcopy.Copier", d.Copier)
 	}
+}
+
+// D-069 (1), QA-S7-1: main joins the process to a kill-on-close job (Windows)
+// before it does anything else, so a git started suspended is covered from its
+// creation. main cannot be run in a test, so the test reads its first statement.
+func TestMainStartsWithKillChildrenOnExit(t *testing.T) {
+	f, err := parser.ParseFile(token.NewFileSet(), "main.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range f.Decls {
+		fn, ok := d.(*ast.FuncDecl)
+		if !ok || fn.Name.Name != "main" || fn.Recv != nil {
+			continue
+		}
+		if len(fn.Body.List) == 0 {
+			t.Fatal("main is empty")
+		}
+		var got string
+		ast.Inspect(fn.Body.List[0], func(n ast.Node) bool {
+			if sel, ok := n.(*ast.SelectorExpr); ok {
+				if id, ok := sel.X.(*ast.Ident); ok {
+					got = id.Name + "." + sel.Sel.Name
+				}
+			}
+			return true
+		})
+		if got != "cli.KillChildrenOnExit" {
+			t.Fatalf("the first statement of main calls %q, want cli.KillChildrenOnExit", got)
+		}
+		return
+	}
+	t.Fatal("main not found")
 }

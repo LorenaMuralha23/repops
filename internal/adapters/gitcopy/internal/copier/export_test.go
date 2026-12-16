@@ -94,6 +94,18 @@ func MakeStandin(tb testing.TB, dir, name string, files map[string]string) strin
 		name += ".exe"
 	}
 	dst := filepath.Join(dir, name)
+	// A hard link costs nothing, where a copy of the whole test binary is scanned
+	// again by the system on every start (suite cost, UC-05 slice 8). The file name
+	// is what makes the program a stand-in, and the link has its own name. Where
+	// links are not possible, the binary is copied.
+	if err := os.Link(self, dst); err == nil {
+		for n, content := range files {
+			if err := os.WriteFile(filepath.Join(dir, n), []byte(content), 0o600); err != nil {
+				tb.Fatal(err)
+			}
+		}
+		return dst
+	}
 	in, err := os.Open(self)
 	if err != nil {
 		tb.Fatal(err)
