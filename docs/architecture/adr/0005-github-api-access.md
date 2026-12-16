@@ -1,6 +1,6 @@
 # ADR-0005: GitHub API Access: Plain HTTP, GraphQL Listing, REST Writes, Fail-Closed Revalidation
 
-- **Status:** Accepted (D-033), 2026-12-06. Standard `net/http` client, no SDK. Redirect mapping and recommendations (a)–(d) accepted (D-032) after PoC-4; items 4–6 required by D-022 and BR-17 / FR-34 / FR-35. Items 3 and 4 amended by D-056 (2026-12-08): HTTP/1.1 transport; revalidation detail for other 4xx.
+- **Status:** Accepted (D-033), 2026-12-06. Standard `net/http` client, no SDK. Redirect mapping and recommendations (a)–(d) accepted (D-032) after PoC-4; items 4–6 required by D-022 and BR-17 / FR-34 / FR-35. Items 3 and 4 amended by D-056 (2026-12-08): HTTP/1.1 transport; revalidation detail for other 4xx; item 2 by D-065 (2026-12-10): the delete and the state-check read.
 - **Issue:** [#8](https://github.com/LorenaMuralha23/repops/issues/8)
 
 ## Context
@@ -20,6 +20,9 @@ RepOps needs about 7 GitHub calls. It must never retry a change request (FR-35) 
    | 403 scope probe (item 4a for API 403s; ADR-0006 item 7c for git 403s; D-036/D-037; DEV design) | `GET /user` (status, `X-OAuth-Scopes`). For a git 403, the revalidation call follows. Read-only, never retried |
    | Visibility change | `PATCH /repos/{owner}/{repo}` |
    | Delete | `DELETE /repos/{owner}/{repo}` |
+| State check after an ambiguous delete (UC-05, D-065 D-11) | `GET /repositories/{id}` for the confirmed identifier, then, only after a 404, `GET /repos/{owner}/{repo}` |
+
+   *Amendment (D-065, UC-05 plan D-11; **Implemented** in UC-05 slices 1 and 2, QA-validated on Windows; the live check is UC-05 AC-33, not run):* the network allowlist allows `DELETE` on `/repos/{owner}/{repo}` (no body, no `Idempotency-Key`, never retried, redirects never followed; a `DELETE` anywhere else stays refused) and `GET` on `/repositories/{id}` (a positive decimal identifier). The second is used **only to read**: after an ambiguous `DELETE` (a timeout, a dropped connection, a 5xx), `succeeded` needs the read by identifier and then the documented read by name to **both** answer 404; a 200 by the confirmed identifier is "change not applied". `GET /repositories/{id}` is **not documented** by GitHub (PoC-4 observed it; see item 5 below and the PoC-4 outcome), and the alternatives table still refuses `PATCH` and `DELETE` on it. Item 6 applies to the `DELETE`: at least 1 s between change requests.
 
 3. **Redirects.** The client's `CheckRedirect` returns `http.ErrUseLastResponse`, so **no request follows a redirect**. A 301 on revalidation, or a 307 on PATCH/DELETE, maps to "changed since preview", and the request is **not** re-sent.
 

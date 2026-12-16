@@ -15,6 +15,12 @@ import (
 )
 
 func main() {
+	// On Windows, every process RepOps starts ends with RepOps, a hard kill
+	// included (D-069 (1)). Best effort: the error is not shown, because the
+	// protection is an extra and its absence is a documented limitation
+	// (UC-05 spec section 10).
+	_ = cli.KillChildrenOnExit()
+
 	// An interrupt (Ctrl+C, Ctrl+Break) or SIGTERM (kill on Linux and macOS;
 	// a console close, logoff or shutdown on Windows) cancels ctx, for every
 	// command (UC-03 plan §6.2, D-5); commands decide what an interrupt means

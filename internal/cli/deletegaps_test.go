@@ -5,6 +5,11 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/LorenaMuralha23/repops/internal/core/model"
+	"github.com/LorenaMuralha23/repops/internal/core/ports"
+	"github.com/LorenaMuralha23/repops/internal/core/text"
+	"github.com/LorenaMuralha23/repops/internal/testfakes"
 )
 
 // The three small test gaps of the slice 6 validation (QA-S6-7), closed in slice 7.
@@ -64,5 +69,50 @@ func TestPreviewForksBlockLayout(t *testing.T) { // QA-S6-7
 	}
 	if strings.Count(out, warnForksTitle) != 1 {
 		t.Fatalf("the title appears %d times", strings.Count(out, warnForksTitle))
+	}
+}
+
+// QA-S7-3 (slice 7 validation, mutant S1): the refusal texts of the dialogue before
+// the preview (a name with the incomplete suffix, an unusable folder) redact the
+// run's own tokens, the earlier access token of an upgrade among them. The
+// dialogue gets the secrets of the run; a call that passes nil instead (the
+// mutant) prints the token in clear and fails here. The token is one the generic
+// token pattern of text.Redact does not know, so only the run's secrets can
+// redact it.
+func TestDeleteDialogueRefusalsRedactTheEarlierToken(t *testing.T) { // QA-S7-3, AC-17, AC-31, NFR-02
+	const earlier = "EARLIER-PLAIN-TOKEN-0123456789"
+	forms := []string{earlier, base64Of(earlier), base64Of("x-access-token:" + earlier)}
+	for _, c := range []struct {
+		name   string
+		repo   string
+		answer string // after "copy"; empty: no folder is asked
+		want   string
+	}{
+		{"incomplete suffix after an upgrade", "x" + earlier + ".repops-incomplete", "", "cannot be copied"},
+		{"unusable folder after an upgrade", "alpha", `C:\` + earlier + `\CON` + "\n", "reserved device name"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			store, gw := upgradeRig(listLogin, "delete_repo", "repo")
+			store.Put(testfakes.StoreAccount, ports.Credential{Login: listLogin, Access: ports.NewSecret(earlier), Refresh: ports.NewSecret(sentinelRefresh)})
+			snaps := []model.RepoSnapshot{{ID: 1, Owner: listLogin, Name: c.repo, Visibility: "PRIVATE"}}
+			gw.Listings = onePage(repoEntries(snaps)...)
+			r := startDelete(t, delSetup{store: store, gw: gw, snaps: snaps, goos: "windows", batch: noBatch(t)})
+			r.pick(1)
+			r.ask(promptCopyChoice, 1, "copy\n")
+			if c.answer != "" {
+				r.ask(promptFolder, 1, c.answer)
+			}
+			res := r.wait()
+			if res.code != ExitFailure {
+				t.Fatalf("exit %d; stdout:\n%s\nstderr:\n%s", res.code, res.stdout, res.stderr)
+			}
+			mustContain(t, res.stderr, c.want, text.Redacted)
+			for _, f := range forms {
+				if strings.Contains(res.stdout+res.stderr, f) {
+					t.Fatalf("the earlier token appears in the output (%.12s...):\n%s\n%s", f, res.stdout, res.stderr)
+				}
+			}
+			r.noRepositoryRequest()
+		})
 	}
 }

@@ -465,8 +465,8 @@ func TestWindowsDestinationNameIsRefusedBeforeAnythingIsCreated(t *testing.T) {
 // QA slice 4 opinion 5: the rule of reserved Windows names is written here and in
 // the command (internal/cli cannot import this package). This table is the
 // same, row for row, as reservedNameTable in internal/cli/deleteprompts_test.go
-// (without the superscript names, which only a destination folder can hold,
-// SQ-6); a drift fails one of the two tests.
+// (the superscript names, which only a destination folder can hold, SQ-6, are
+// checked after the table, as there); a drift fails one of the two tests.
 func TestReservedNameTableOfTheCommand(t *testing.T) {
 	table := []struct {
 		name     string
@@ -484,6 +484,54 @@ func TestReservedNameTableOfTheCommand(t *testing.T) {
 		if got := isReservedWindowsName(c.name); got != c.reserved {
 			t.Errorf("isReservedWindowsName(%q) = %v, want %v", c.name, got, c.reserved)
 		}
+	}
+	// QA-S6-6: COM and LPT with a superscript one, two or three, with an
+	// extension and trailing spaces as for the ASCII digits; not with two of them.
+	for _, c := range []string{"COM", "lpt", "Com"} {
+		for _, s := range superscriptDigits {
+			for _, name := range []string{c + s, c + s + ".txt", c + s + " .x"} {
+				if !isReservedWindowsName(name) {
+					t.Errorf("%q must be reserved (SQ-6)", name)
+				}
+			}
+			if isReservedWindowsName(c+s+s) || isReservedWindowsName("x"+c+s) || isReservedWindowsName(s) {
+				t.Errorf("%q followed or preceded by more text must not be reserved", c+s)
+			}
+		}
+	}
+}
+
+// QA-S6-6, QA-S7-5: every segment of the destination is checked on Windows, not
+// only the last one, for the reserved names (superscript ones included), a
+// trailing dot and a trailing space; a segment that only looks like one is fine.
+func TestWindowsDestinationChecksEverySegment(t *testing.T) {
+	sup := string(rune(0x00b9))
+	for _, p := range []string{
+		`C:\CON\dest`, `C:\a\aux.txt\b\dest`, `C:\a\com` + sup + `\dest`, `C:\x\LPT` + sup + `.txt`, `C:\dir.\dest`,
+		`C:\dir \dest`, `\\server\share\nul\dest`, `C:\a\b\COM0`, "C:/x/CON/dest", `D:\conin$\x`,
+	} {
+		if !destNameProblem(p) {
+			t.Errorf("%q must be refused", p)
+		}
+	}
+	for _, p := range []string{`C:\`, `C:\dest`, `C:\console\dest`, `C:\a.b\c\dest`, `\\server\share`, `\\server\share\dest`,
+		`C:\com10\dest`, `C:\xcon\dest`, `C:\a\.con\dest`} {
+		if destNameProblem(p) {
+			t.Errorf("%q must be accepted", p)
+		}
+	}
+	// And through the pre-checks, on any host: nothing is created.
+	c := newTestCopier("windows")
+	base := t.TempDir()
+	for _, mid := range []string{"CON", "com" + sup, "dir.", "dir "} {
+		dest := filepath.Join(base, mid, "dest")
+		_, res, ok := c.preChecks(dest, snap("o", "r"), nil)
+		if ok || res.Status != ports.CopyLocalError {
+			t.Errorf("%q: ok=%v res=%+v", mid, ok, res)
+		}
+	}
+	if got := listDir(t, base); len(got) != 0 {
+		t.Fatalf("created %v", got)
 	}
 }
 
