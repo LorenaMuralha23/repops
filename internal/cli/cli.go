@@ -40,7 +40,13 @@ type Deps struct {
 	// visibility (UC-04 plan §4.2). cmd/repops passes the same client as
 	// Gateway; nil is a programming error that visibility refuses with exit 1.
 	Repositories ports.RepositoryGateway
-	GOOS         string // selects OS-specific instructions (e.g. manual credential removal)
+	// Copier and Git are the local copy of "repops delete" (UC-05 plan §6, §16):
+	// cmd/repops passes one gitcopy.New() value for both, as one GitHub client
+	// serves Gateway and Repositories. nil is a programming error that delete
+	// refuses with exit 1 before anything else.
+	Copier ports.LocalCopier
+	Git    ports.GitCheck
+	GOOS   string // selects OS-specific instructions (e.g. manual credential removal)
 	// Location is the local time zone for dates shown by list (UC-02 FR-06,
 	// P-4); nil means time.Local. Tests inject a fixed zone because Go on
 	// Windows ignores TZ.

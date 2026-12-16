@@ -7,6 +7,7 @@ import (
 	"os"
 	"runtime"
 
+	"github.com/LorenaMuralha23/repops/internal/adapters/gitcopy"
 	"github.com/LorenaMuralha23/repops/internal/adapters/github"
 	"github.com/LorenaMuralha23/repops/internal/adapters/keychain"
 	"github.com/LorenaMuralha23/repops/internal/cli"
@@ -41,8 +42,13 @@ func run(ctx context.Context) int {
 // productionDeps is what the commands get. GOOS is the real system, which
 // selects the form of the restore commands in the batch report (UC-06 plan §7.1).
 // One GitHub client serves both interfaces of the GitHub port (ADR-0002 item 2,
-// UC-04 plan §4.2): Gateway and Repositories are the same value.
+// UC-04 plan §4.2): Gateway and Repositories are the same value. Likewise one
+// production copier serves Copier and Git (UC-05 plan §5.1, §16). It is
+// gitcopy.New() and nothing else: the test constructor (gitcopytest) is never
+// imported here (D-6).
 func productionDeps(store ports.CredentialStore) cli.Deps {
 	c := github.New()
-	return cli.Deps{Store: store, Gateway: c, Repositories: c, GOOS: runtime.GOOS, Terminal: cli.OSTerminal()}
+	g := gitcopy.New()
+	return cli.Deps{Store: store, Gateway: c, Repositories: c, Copier: g, Git: g, GOOS: runtime.GOOS,
+		Terminal: cli.OSTerminal()}
 }

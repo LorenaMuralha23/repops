@@ -26,6 +26,7 @@ import (
 	"github.com/LorenaMuralha23/repops/internal/core/ports"
 	"github.com/LorenaMuralha23/repops/internal/core/status"
 	"github.com/LorenaMuralha23/repops/internal/testfakes"
+	"github.com/LorenaMuralha23/repops/internal/testfakes/execfake"
 )
 
 const dToken = "deletion-stub-access-token"
@@ -33,18 +34,68 @@ const dToken = "deletion-stub-access-token"
 // dSnap is a listed private repository.
 func dSnap(id int64) model.RepoSnapshot { return vSnap(id, "PRIVATE") }
 
+// dCopies runs the AC-18 and AC-19 matrices with the delete-with-copy kind (UC-05
+// slice 2 carry-forward): a verified copy and a matching reference check come
+// first, so every repository that runs to its deletion is read twice. The two
+// With-a-copy tests set it and restore it when they and their parallel subtests
+// are done; no other test runs meanwhile (the parent is not parallel).
+var dCopies bool
+
+// dKind is the deletion of the current mode.
+func dKind() plan.Operation {
+	if dCopies {
+		return plan.DeleteWithCopy("/backups")
+	}
+	return plan.Delete()
+}
+
+// dPerRepo is the number of revalidation reads of a repository that runs to its deletion.
+func dPerRepo() int {
+	if dCopies {
+		return 2
+	}
+	return 1
+}
+
+// dReads scripts the revalidation reads of a repository.
+func dReads(s *vStub, id int64, a respond) {
+	for range dPerRepo() {
+		s.on("GET", repoPath(id), a)
+	}
+}
+
+// withCopies runs f in the copy mode; call it from a test that is not parallel.
+func withCopies(t *testing.T, f func(t *testing.T)) {
+	dCopies = true
+	t.Cleanup(func() { dCopies = false })
+	f(t)
+}
+
 // dExecute confirms the repositories for a deletion and runs the real executor
 // with the operation. gw serves the probes.
 func dExecute(t *testing.T, ctx context.Context, op exec.Operation, gw ports.GitHubGateway, repos ...model.RepoSnapshot) exec.Report {
 	t.Helper()
-	p := plan.NewPreview(plan.Delete(), repos)
+	kind := plan.Delete()
+	if o, ok := op.(*deletion.Operation); ok {
+		kind = o.Kind()
+	}
+	var cp ports.LocalCopier
+	if kind.Kind() == plan.KindDeleteWithCopy {
+		fc := &execfake.Copier{Copies: map[int64][]execfake.CopyReply{}, Refs: map[int64][]ports.RefResult{}}
+		for _, r := range repos {
+			fc.Copies[r.ID] = []execfake.CopyReply{{Result: ports.CopyResult{Status: ports.CopyVerified, CopyPath: "/backups/" + r.Name}}}
+			fc.Refs[r.ID] = []ports.RefResult{{Status: ports.RefsMatch}}
+		}
+		cp = fc
+	}
+	p := plan.NewPreview(kind, repos)
 	confirmed, ok := p.Confirm(strconv.Itoa(p.EligibleCount()))
 	if !ok {
 		t.Fatal("the test preview was not confirmed")
 	}
 	store := testfakes.NewStore()
 	store.Put(testfakes.StoreAccount, ports.Credential{Login: "octo", Access: ports.NewSecret(dToken)})
-	return exec.Execute(ctx, confirmed, exec.Config{Operation: op, Gateway: gw, Store: store,
+	return exec.Execute(ctx, confirmed, exec.Config{Operation: op, Gateway: gw, Store: store, Copier: cp,
 		Session:  auth.Session{Login: "octo", Access: ports.NewSecret(dToken)},
 		Observer: vObserver{}})
 }
@@ -55,7 +106,7 @@ func idPath(id int64) string { return "/repositories/" + strconv.FormatInt(id, 1
 // revalidation of repository 2.
 func dNeighbours(s *vStub) {
 	for _, id := range []int64{1, 2, 3} {
-		s.on("GET", repoPath(id), answer(200, wire(id, "private")))
+		dReads(s, id, answer(200, wire(id, "private")))
 	}
 	for _, id := range []int64{1, 3} {
 		s.on("DELETE", repoPath(id), answer(204, ""))
@@ -65,7 +116,7 @@ func dNeighbours(s *vStub) {
 // dThree runs the three-repository batch with the real operation.
 func dThree(t *testing.T, cl *Client) exec.Report {
 	t.Helper()
-	return dExecute(t, context.Background(), deletion.New(cl, plan.Delete()), cl, dSnap(1), dSnap(2), dSnap(3))
+	return dExecute(t, context.Background(), deletion.New(cl, dKind()), cl, dSnap(1), dSnap(2), dSnap(3))
 }
 
 // assertDeletes checks every delete request the stub saw: HTTP/1.1, no body, an
@@ -106,7 +157,14 @@ func renamedWire() string {
 }
 
 // AC-18 (stub): the answers to the delete request on repository 2 of 3.
-func TestDeletionRequestAnswersOnTheStub(t *testing.T) {
+func TestDeletionRequestAnswersOnTheStub(t *testing.T) { runDeletionRequestAnswersOnTheStub(t) }
+
+// TestDeletionRequestAnswersOnTheStubWithACopy runs the same rows with the delete-with-copy kind.
+func TestDeletionRequestAnswersOnTheStubWithACopy(t *testing.T) {
+	withCopies(t, runDeletionRequestAnswersOnTheStub)
+}
+
+func runDeletionRequestAnswersOnTheStub(t *testing.T) {
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
 	big := strings.Repeat("x", maxBody+1)
@@ -165,8 +223,8 @@ func TestDeletionRequestAnswersOnTheStub(t *testing.T) {
 			if n := s.count("GET", idPath(2)); n != wantChecks {
 				t.Errorf("%d reads by identifier, want %d", n, wantChecks)
 			}
-			if n := s.count("GET", repoPath(2)); n != 1 {
-				t.Errorf("%d reads by name, want only the revalidation", n)
+			if n := s.count("GET", repoPath(2)); n != dPerRepo() {
+				t.Errorf("%d reads by name, want only the %d revalidation(s)", n, dPerRepo())
 			}
 			if n := s.count("GET", "/user"); n != c.probes {
 				t.Errorf("%d probes, want %d", n, c.probes)
@@ -181,7 +239,12 @@ func TestDeletionRequestAnswersOnTheStub(t *testing.T) {
 
 // AC-18 (stub): the answers that stop the batch, through the adapter's mapping of
 // status and headers, and the probe results of a 403.
-func TestDeletionStopsOnTheStub(t *testing.T) {
+func TestDeletionStopsOnTheStub(t *testing.T) { runDeletionStopsOnTheStub(t) }
+
+// TestDeletionStopsOnTheStubWithACopy runs the same rows with the delete-with-copy kind.
+func TestDeletionStopsOnTheStubWithACopy(t *testing.T) { withCopies(t, runDeletionStopsOnTheStub) }
+
+func runDeletionStopsOnTheStub(t *testing.T) {
 	cases := []struct {
 		name   string
 		del    respond
@@ -206,12 +269,12 @@ func TestDeletionStopsOnTheStub(t *testing.T) {
 			t.Parallel()
 			s := newVStub(t)
 			cl := s.client(t, 5*time.Second)
-			s.on("GET", repoPath(1), answer(200, wire(1, "private")))
+			dReads(s, 1, answer(200, wire(1, "private")))
 			s.on("DELETE", repoPath(1), c.del)
 			if c.user != nil {
 				s.on("GET", "/user", c.user)
 			}
-			report := dExecute(t, context.Background(), deletion.New(cl, plan.Delete()), cl, dSnap(1), dSnap(2))
+			report := dExecute(t, context.Background(), deletion.New(cl, dKind()), cl, dSnap(1), dSnap(2))
 			if e := report.Entries[0]; e.Outcome != status.Failed || e.Reason != c.stop || e.Detail.Phrase != c.detail {
 				t.Errorf("repository 1: %v %q %q, want failed %q %q", e.Outcome, e.Reason, e.Detail.Phrase, c.stop, c.detail)
 			}
@@ -221,9 +284,9 @@ func TestDeletionStopsOnTheStub(t *testing.T) {
 			if report.Stop.Reason != c.stop {
 				t.Errorf("stop %q, want %q", report.Stop.Reason, c.stop)
 			}
-			if s.count("DELETE", repoPath(1)) != 1 || s.count("GET", repoPath(1)) != 1 || s.count("GET", idPath(1)) != 0 ||
-				len(s.requests()) != 2+c.probes {
-				t.Errorf("requests = %v, want one read, one delete (never re-sent), no state check, %d probe(s)", s.log(), c.probes)
+			if s.count("DELETE", repoPath(1)) != 1 || s.count("GET", repoPath(1)) != dPerRepo() || s.count("GET", idPath(1)) != 0 ||
+				len(s.requests()) != 1+dPerRepo()+c.probes {
+				t.Errorf("requests = %v, want %d read(s), one delete (never re-sent), no state check, %d probe(s)", s.log(), dPerRepo(), c.probes)
 			}
 			if n := s.count("GET", "/user"); n != c.probes {
 				t.Errorf("%d probes, want %d", n, c.probes)
@@ -235,7 +298,14 @@ func TestDeletionStopsOnTheStub(t *testing.T) {
 
 // AC-19 (stub): the fourteen reads of option (d) after an ambiguous delete
 // request (a 202 here), on repository 2 of 3.
-func TestDeletionStateCheckOptionDOnTheStub(t *testing.T) {
+func TestDeletionStateCheckOptionDOnTheStub(t *testing.T) { runDeletionStateCheckOptionDOnTheStub(t) }
+
+// TestDeletionStateCheckOptionDOnTheStubWithACopy runs the same rows with the delete-with-copy kind.
+func TestDeletionStateCheckOptionDOnTheStubWithACopy(t *testing.T) {
+	withCopies(t, runDeletionStateCheckOptionDOnTheStub)
+}
+
+func runDeletionStateCheckOptionDOnTheStub(t *testing.T) {
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
 	gone := answer(404, `{"message":"Not Found"}`)
@@ -295,7 +365,7 @@ func TestDeletionStateCheckOptionDOnTheStub(t *testing.T) {
 			if n := s.count("GET", idPath(2)); n != 1 {
 				t.Errorf("%d reads by identifier, want 1", n)
 			}
-			wantName := 1 // the revalidation
+			wantName := dPerRepo() // the revalidations
 			if c.second != nil {
 				wantName++
 			}

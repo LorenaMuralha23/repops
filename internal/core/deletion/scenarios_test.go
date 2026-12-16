@@ -232,7 +232,14 @@ func TestNoDeleteWhenTheReadFails(t *testing.T) {
 // AC-18 (classification, fakes): the answers to the delete request and what the
 // executor makes of each. Repository 2 of 3; repositories 1 and 3 succeed unless
 // the batch stops.
-func TestDeleteRequestAnswers(t *testing.T) {
+func TestDeleteRequestAnswers(t *testing.T) { testDeleteRequestAnswers(t, false) }
+
+// TestDeleteRequestAnswersWithACopy runs the same rows with the delete-with-copy kind (UC-05 slice 2
+// carry-forward): a verified copy and a matching reference check come first,
+// and the revalidation is read twice.
+func TestDeleteRequestAnswersWithACopy(t *testing.T) { testDeleteRequestAnswers(t, true) }
+
+func testDeleteRequestAnswers(t *testing.T, withCopy bool) {
 	notSent := &ports.NetworkError{Step: ports.StepRepositoryDelete, NotSent: true}
 	dropped := &ports.NetworkError{Step: ports.StepRepositoryDelete}
 	timedOut := &ports.NetworkError{Step: ports.StepRepositoryDelete, Timeout: true}
@@ -286,6 +293,7 @@ func TestDeleteRequestAnswers(t *testing.T) {
 					e.ok(d)
 				}
 				report := e.run(context.Background())
+				e.copiedOnce(1)
 				check(t, report.Entries[0], succeeded)
 				if c.stop == "" {
 					check(t, report.Entries[1], c.want)
@@ -319,7 +327,7 @@ func TestDeleteRequestAnswers(t *testing.T) {
 				if got := e.count(testfakes.MethodGetRepositoryByID); got != wantChecks {
 					t.Errorf("%d state-check reads, want %d", got, wantChecks)
 				}
-				if got := e.count(testfakes.MethodGetRepository); got != 3-btoi(c.stop != "") {
+				if got := e.count(testfakes.MethodGetRepository); got != e.perRepo()*(3-btoi(c.stop != "")) {
 					t.Errorf("%d name reads, want only the revalidations", got)
 				}
 				if len(e.gw.Calls) != len(c.probes) {
@@ -340,6 +348,17 @@ func btoi(b bool) int {
 // AC-19 (fakes): the fourteen reads of option (d) after an ambiguous delete
 // request, on repository 2 of 3.
 func TestAmbiguousDeletesAreDecidedByTheStateCheck(t *testing.T) {
+	testAmbiguousDeletesAreDecidedByTheStateCheck(t, false)
+}
+
+// TestAmbiguousDeletesAreDecidedByTheStateCheckWithACopy runs the same rows with the delete-with-copy kind (UC-05 slice 2
+// carry-forward): a verified copy and a matching reference check come first,
+// and the revalidation is read twice.
+func TestAmbiguousDeletesAreDecidedByTheStateCheckWithACopy(t *testing.T) {
+	testAmbiguousDeletesAreDecidedByTheStateCheck(t, true)
+}
+
+func testAmbiguousDeletesAreDecidedByTheStateCheck(t *testing.T, withCopy bool) {
 	r := snap(2)
 	reset := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
 	notFound := httpError(404, "Not Found")
@@ -383,7 +402,7 @@ func TestAmbiguousDeletesAreDecidedByTheStateCheck(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			inBubble(t, func(t *testing.T) {
 				a, d := snap(1), snap(3)
-				e := newEnv(t, a, r, d)
+				e := newEnvKind(t, withCopy, a, r, d)
 				e.ok(a)
 				e.read(stateOf(r))
 				e.del(200) // the ambiguous answer
@@ -395,6 +414,7 @@ func TestAmbiguousDeletesAreDecidedByTheStateCheck(t *testing.T) {
 					e.ok(d)
 				}
 				report := e.run(context.Background())
+				e.copiedOnce(1)
 				check(t, report.Entries[0], succeeded)
 				second := report.Entries[1]
 				if c.stop == "" {
@@ -427,7 +447,7 @@ func TestAmbiguousDeletesAreDecidedByTheStateCheck(t *testing.T) {
 						byName++
 					}
 				}
-				wantByName := 1 // the revalidation
+				wantByName := e.perRepo() // the revalidations
 				if c.second != nil {
 					wantByName++
 				}
@@ -445,7 +465,14 @@ func TestAmbiguousDeletesAreDecidedByTheStateCheck(t *testing.T) {
 
 // AC-19: a 403 to either state-check read is probed once; a global result stops
 // the batch, anything else leaves the repository unknown.
-func TestStateCheckForbiddenIsProbed(t *testing.T) {
+func TestStateCheckForbiddenIsProbed(t *testing.T) { testStateCheckForbiddenIsProbed(t, false) }
+
+// TestStateCheckForbiddenIsProbedWithACopy runs the same rows with the delete-with-copy kind (UC-05 slice 2
+// carry-forward): a verified copy and a matching reference check come first,
+// and the revalidation is read twice.
+func TestStateCheckForbiddenIsProbedWithACopy(t *testing.T) { testStateCheckForbiddenIsProbed(t, true) }
+
+func testStateCheckForbiddenIsProbed(t *testing.T, withCopy bool) {
 	notFound := httpError(404, "Not Found")
 	cases := []struct {
 		name   string
@@ -464,7 +491,7 @@ func TestStateCheckForbiddenIsProbed(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			inBubble(t, func(t *testing.T) {
 				a, b := snap(1), snap(2)
-				e := newEnv(t, a, b)
+				e := newEnvKind(t, withCopy, a, b)
 				e.read(stateOf(a))
 				e.del(202)
 				e.rg.ReadsByID = append(e.rg.ReadsByID, c.first)
@@ -476,6 +503,7 @@ func TestStateCheckForbiddenIsProbed(t *testing.T) {
 					e.ok(b)
 				}
 				report := e.run(context.Background())
+				e.copiedOnce(1)
 				if c.stop == "" {
 					check(t, report.Entries[0], unexpected)
 					check(t, report.Entries[1], succeeded)

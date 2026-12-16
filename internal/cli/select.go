@@ -9,6 +9,7 @@ import (
 	"github.com/LorenaMuralha23/repops/internal/core/auth"
 	"github.com/LorenaMuralha23/repops/internal/core/listing"
 	"github.com/LorenaMuralha23/repops/internal/core/model"
+	"github.com/LorenaMuralha23/repops/internal/core/ports"
 	"github.com/LorenaMuralha23/repops/internal/core/selection"
 	"github.com/LorenaMuralha23/repops/internal/core/text"
 )
@@ -25,8 +26,12 @@ const (
 	msgSelectTerminalFail = "the terminal could not be read or written, so the selection was stopped; " +
 		"nothing was selected or changed."
 	msgSelectTerminalTodo = "Run the command again in an interactive terminal."
-	msgSelectedOne        = "1 repository selected"
-	msgSelectedMany       = "%d repositories selected"
+	// msgUpgradeInterrupted is the S-3 cancel of "repops delete": the interrupt came
+	// after the delete permission was stored (UC-05 spec §6).
+	msgUpgradeInterrupted = "cancelled; the delete permission was granted and stored; no repository or folder " +
+		"was changed; revoke it at https://github.com/settings/applications if you do not want to keep it"
+	msgSelectedOne  = "1 repository selected"
+	msgSelectedMany = "%d repositories selected"
 )
 
 // selected is what the selection step hands to the next step (spec §4.9,
@@ -35,6 +40,9 @@ const (
 type selected struct {
 	Session auth.Session
 	Set     selection.Set
+	// EarlierAccess is the access token that a delete-permission upgrade replaced
+	// (UC-05 plan §3.3), empty when there was no upgrade. It is for redaction only.
+	EarlierAccess ports.Secret
 }
 
 // selectRepositories is the selection step of "repops select": the permission
@@ -63,8 +71,26 @@ func selectRepositoriesFor(ctx context.Context, deps Deps, cfg viewTestConfig, n
 	if err != nil {
 		return selected{}, ExitFailure, false
 	}
-	if _, ok := checkPermission(s, op, name, stderr); !ok {
+	perm, ok := checkPermission(s, op, name, stderr)
+	if !ok {
 		return selected{}, ExitFailure, false
+	}
+	// The delete-permission upgrade runs before the listing (UC-05 spec §4.2
+	// [OQ-1], plan §3.3). Only a deletion gets PermissionNeedsUpgrade: listing and
+	// visibility never do, so their behavior is unchanged.
+	var earlier ports.Secret
+	if perm == auth.PermissionNeedsUpgrade {
+		granted, code, ok := requestDeletePermission(ctx, deps, s, name, stdout, stderr)
+		if !ok {
+			return selected{}, code, false
+		}
+		earlier, s = s.Access, granted
+		// [S-3] An interrupt that reached the upgrade's write leaves the new
+		// credential stored and complete; the command cancels before the listing.
+		if ctx.Err() != nil {
+			printFailure(stderr, name, []string{msgUpgradeInterrupted})
+			return selected{}, ExitCancelled, false
+		}
 	}
 	repos, err := listing.ListOwned(ctx, deps.Gateway, s)
 	if err != nil {
@@ -90,7 +116,7 @@ func selectRepositoriesFor(ctx context.Context, deps Deps, cfg viewTestConfig, n
 	// is latched only when selection.Continue returned ok (QA-V47).
 	switch res.ending {
 	case endingContinue:
-		return selected{Session: s, Set: res.set}, ExitSuccess, true
+		return selected{Session: s, Set: res.set, EarlierAccess: earlier}, ExitSuccess, true
 	case endingCancel:
 		printFailure(stderr, name, []string{msgSelectCancelled})
 		return selected{}, ExitCancelled, false
