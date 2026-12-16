@@ -72,6 +72,55 @@ Needs a connection with the "repo" permission (run "repops login").
 		// runner test hook is set outside _test.go files (QA-P3-15).
 		selectCommand(deps, viewTestConfig{}),
 		visibilityCommand(deps, visibilityTestConfig{}),
+		deleteCommand(deps, deleteTestConfig{}),
+	}
+}
+
+// deleteCommand is "repops delete" (UC-05, D-1). Tests build it with test hooks;
+// defaultCommands always passes the zero configuration.
+func deleteCommand(deps Deps, cfg deleteTestConfig) command {
+	return command{
+		name:    "delete",
+		summary: "Delete selected repositories, optionally keeping a local copy",
+		help: `Delete repositories you own on GitHub, in bulk, optionally keeping a local copy
+of each first.
+
+RepOps reads the complete list from GitHub, as "repops list" does, and you
+choose repositories as in "repops select". Then RepOps asks whether to keep a
+local copy: type copy to keep one, or nocopy to delete without one. There is
+no default. With copy it also asks for a destination folder (a relative path is
+resolved against the current folder, and a missing last level is created by the
+copy), checks that the folder can be used and that git 2.32 or later is
+installed, and keeps each repository as a bare clone of its git data (branches
+and tags only: not issues, pull requests, releases, wiki, settings, Git LFS
+object contents or submodule contents) in <folder>/<name>. A repository is
+deleted only after its copy is verified; if its copy fails, it is not deleted.
+
+Deleting needs the "delete_repo" permission in addition to "repo". The first
+time you delete, RepOps asks for it with a device code, before the list; it
+stays granted until you revoke the "RepOps" app at
+https://github.com/settings/applications.
+
+Before anything is deleted, RepOps shows a preview with every selected
+repository, the warnings (deleting a private repository also deletes its forks)
+and asks you to type the number of repositories to delete. This action is
+permanent and cannot be undone by RepOps. Any other answer, Ctrl+C or end of
+input cancels, and nothing is changed or created. At the copy choice a mistyped
+answer is asked again, and an empty answer, Ctrl+C or end of input cancels.
+
+After you confirm, RepOps checks each repository again just before deleting
+it, processes them one at a time, about one per second, never retrying a
+deletion, shows one line of progress per repository and ends with a report
+(with the path of each copy and the commands to restore it). Press Ctrl+C to
+stop: no new repository is started, and a request already sent is finished and
+reported.
+
+Needs an interactive terminal (Windows Terminal, PowerShell, cmd or another
+terminal) and a connection with the "repo" permission (run "repops login").
+`,
+		run: func(ctx context.Context, stdout, stderr io.Writer) int {
+			return runDelete(ctx, deps, cfg, stdout, stderr)
+		},
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"runtime"
 	"testing"
 
+	"github.com/LorenaMuralha23/repops/internal/adapters/gitcopy"
 	"github.com/LorenaMuralha23/repops/internal/testfakes"
 )
 
@@ -31,5 +32,21 @@ func TestProductionDepsUseOneClientForBothGitHubInterfaces(t *testing.T) {
 	}
 	if any(d.Gateway) != any(d.Repositories) {
 		t.Fatalf("Gateway (%T) and Repositories (%T) are not the same client", d.Gateway, d.Repositories)
+	}
+}
+
+// UC-05 plan §5.1, §16: one production copier serves Copier and Git, as one GitHub
+// client serves Gateway and Repositories. It is gitcopy.New() (the production
+// constructor: github.com scope, no test CA), never a test copier.
+func TestProductionDepsUseOneProductionCopierForCopyAndGit(t *testing.T) {
+	d := productionDeps(testfakes.NewStore())
+	if d.Copier == nil || d.Git == nil {
+		t.Fatal("Copier or Git is nil")
+	}
+	if any(d.Copier) != any(d.Git) {
+		t.Fatalf("Copier (%T) and Git (%T) are not the same value", d.Copier, d.Git)
+	}
+	if _, ok := d.Copier.(*gitcopy.Copier); !ok {
+		t.Fatalf("Copier is %T, want *gitcopy.Copier", d.Copier)
 	}
 }

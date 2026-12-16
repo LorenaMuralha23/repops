@@ -805,12 +805,12 @@ func TestVisibilitySignalSeenOnlyAfterTheAnswerCancels(t *testing.T) { // AC-13,
 	}
 }
 
-// QA-U5-4, QA-P3-15: every call of visibilityCommand and selectCommand in the
+// QA-U5-4, QA-P3-15: every call of visibilityCommand, deleteCommand and selectCommand in the
 // package's non-test files passes the zero test configuration, written as the
 // empty composite literal of its type, so the production command table can
 // never carry a test hook. The grep of the review becomes a test.
 func TestProductionCommandsPassTheZeroTestConfiguration(t *testing.T) {
-	want := map[string]string{"visibilityCommand": "visibilityTestConfig", "selectCommand": "viewTestConfig"}
+	want := map[string]string{"visibilityCommand": "visibilityTestConfig", "selectCommand": "viewTestConfig", "deleteCommand": "deleteTestConfig"}
 	seen := map[string]int{}
 	entries, err := os.ReadDir(".")
 	if err != nil {

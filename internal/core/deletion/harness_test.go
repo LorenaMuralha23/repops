@@ -16,6 +16,7 @@ import (
 	"github.com/LorenaMuralha23/repops/internal/core/status"
 	"github.com/LorenaMuralha23/repops/internal/core/text"
 	"github.com/LorenaMuralha23/repops/internal/testfakes"
+	"github.com/LorenaMuralha23/repops/internal/testfakes/execfake"
 )
 
 const accessToken = "deletion-access-token"
@@ -61,19 +62,79 @@ type env struct {
 	gw    *testfakes.Gateway
 	store *testfakes.Store
 	op    exec.Operation
+	// withCopy runs the same scripts with the delete-with-copy kind (UC-05 slice 2
+	// carry-forward, AC-18 and AC-19 with a copy): every repository gets a
+	// verified copy and a matching reference check, and every read script is
+	// given twice (the first and the final revalidation).
+	withCopy bool
+	cp       *execfake.Copier
 }
 
-func newEnv(t *testing.T, repos ...model.RepoSnapshot) *env {
+// copyFolder is the destination of the copy kind.
+const copyFolder = "/backups"
+
+func newEnv(t *testing.T, repos ...model.RepoSnapshot) *env { return newEnvKind(t, false, repos...) }
+
+// newEnvKind is newEnv for the delete kind (withCopy false) or the delete-with-copy kind.
+func newEnvKind(t *testing.T, withCopy bool, repos ...model.RepoSnapshot) *env {
 	t.Helper()
-	e := &env{t: t, repos: repos, rg: &testfakes.Repository{}, gw: &testfakes.Gateway{}, store: testfakes.NewStore()}
+	e := &env{t: t, repos: repos, rg: &testfakes.Repository{}, gw: &testfakes.Gateway{}, store: testfakes.NewStore(), withCopy: withCopy}
 	e.store.Put(testfakes.StoreAccount, ports.Credential{Login: "octo", Access: ports.NewSecret(accessToken)})
 	e.op = deletion.New(e.rg, plan.Delete())
+	if withCopy {
+		e.op = deletion.New(e.rg, plan.DeleteWithCopy(copyFolder))
+		e.cp = &execfake.Copier{Copies: map[int64][]execfake.CopyReply{}, Refs: map[int64][]ports.RefResult{}}
+		for _, r := range repos {
+			e.cp.Copies[r.ID] = []execfake.CopyReply{{Result: ports.CopyResult{Status: ports.CopyVerified, CopyPath: copyFolder + "/" + r.Name}}}
+			e.cp.Refs[r.ID] = []ports.RefResult{{Status: ports.RefsMatch}}
+		}
+	}
 	return e
 }
 
+// confirmed is the operation the preview is built for: the kind of the run, whatever
+// operation a test then hands to the executor.
+func (e *env) confirmed() plan.Operation {
+	if e.withCopy {
+		return plan.DeleteWithCopy(copyFolder)
+	}
+	return plan.Delete()
+}
+
+// copiedOnce fails the test unless, in the copy kind, repository id was copied and
+// its references checked exactly once (and in the delete kind, never).
+func (e *env) copiedOnce(id int64) {
+	e.t.Helper()
+	want := 0
+	if e.withCopy {
+		want = 1
+	}
+	if e.cp == nil {
+		if want != 0 {
+			e.t.Fatal("no copier in the copy kind")
+		}
+		return
+	}
+	if c, r := e.cp.Count(execfake.MethodCopy, id), e.cp.Count(execfake.MethodCheckReferences, id); c != want || r != want {
+		e.t.Errorf("repository %d: %d copies and %d reference checks, want %d each", id, c, r, want)
+	}
+}
+
+// perRepo is the number of revalidation reads of a repository that runs to its deletion.
+func (e *env) perRepo() int {
+	if e.withCopy {
+		return 2
+	}
+	return 1
+}
+
 // Scripts, appended in the order the executor will call them.
-func (e *env) read(s ports.RepoState) { e.rg.Reads = append(e.rg.Reads, testfakes.RepoReply{State: s}) }
-func (e *env) readErr(err error)      { e.rg.Reads = append(e.rg.Reads, testfakes.RepoReply{Err: err}) }
+func (e *env) read(s ports.RepoState) {
+	for range e.perRepo() {
+		e.rg.Reads = append(e.rg.Reads, testfakes.RepoReply{State: s})
+	}
+}
+func (e *env) readErr(err error) { e.rg.Reads = append(e.rg.Reads, testfakes.RepoReply{Err: err}) }
 func (e *env) byID(s ports.RepoState) {
 	e.rg.ReadsByID = append(e.rg.ReadsByID, testfakes.RepoReply{State: s})
 }
@@ -95,7 +156,7 @@ func (e *env) ok(r model.RepoSnapshot) {
 
 func (e *env) confirm() plan.Confirmed {
 	e.t.Helper()
-	p := plan.NewPreview(plan.Delete(), e.repos)
+	p := plan.NewPreview(e.confirmed(), e.repos)
 	c, ok := p.Confirm(strconv.Itoa(p.EligibleCount()))
 	if !ok {
 		e.t.Fatal("the test preview was not confirmed")
@@ -108,6 +169,9 @@ func (e *env) run(ctx context.Context) exec.Report {
 	cfg := exec.Config{Operation: e.op, Gateway: e.gw, Store: e.store,
 		Session:  auth.Session{Login: "octo", Access: ports.NewSecret(accessToken)},
 		Observer: quiet{}}
+	if e.cp != nil {
+		cfg.Copier = e.cp
+	}
 	return exec.Execute(ctx, e.confirm(), cfg)
 }
 
